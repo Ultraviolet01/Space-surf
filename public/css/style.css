@@ -1012,8 +1012,12 @@ body.game-over #dist, body.game-over #distM, body.game-over #score { visibility:
 .arch-n { color: var(--muted); font-size: 12px; margin-left: 8px; }
 
 /* Lofi the Yeti: Mystic Yeti pilots (only their holder sees them) and LOFI holder badges */
-.pilot-pick { flex-wrap: wrap; max-height: 260px; overflow-y: auto; }
-.pilot-card.yeti { flex: 0 1 96px; background: linear-gradient(180deg, rgba(159,216,255,0.16), rgba(159,216,255,0.04)); }
+.pilot-pick { flex-wrap: nowrap; max-width: min(560px, 92vw); overflow-x: auto; overflow-y: hidden; padding: 6px 4px 12px; scroll-snap-type: x proximity;
+  scrollbar-width: thin; scrollbar-color: rgba(159,216,255,0.5) transparent; -webkit-overflow-scrolling: touch; }
+.pilot-pick::-webkit-scrollbar { height: 6px; } .pilot-pick::-webkit-scrollbar-thumb { background: rgba(159,216,255,0.45); border-radius: 3px; }
+.pilot-count { margin: 0 0 2px 4px; font: 11px 'Bungee', Impact, sans-serif; letter-spacing: 1.5px; color: #9fd8ff; }
+@media (max-aspect-ratio: 1/1) { .pilot-count { text-align: center; } .pilot-pick { margin-left: auto; margin-right: auto; } }
+.pilot-card.yeti { flex: 0 0 92px; scroll-snap-align: center; background: linear-gradient(180deg, rgba(159,216,255,0.16), rgba(159,216,255,0.04)); }
 .pilot-card.yeti img { width: 64px; height: 64px; object-fit: cover; border: 2px solid #9fd8ff; }
 .pilot-card.yeti .pn { font-size: 13px; color: #cfeeff; }
 .pilot-card.yeti::after { content: "YETI"; position: absolute; top: 4px; right: 6px; font: 9px 'Bungee', Impact, sans-serif; color: #9fd8ff; letter-spacing: 1px; }
