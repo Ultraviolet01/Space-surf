@@ -213,3 +213,29 @@ Set `SUI_PACKAGE` and `SUI_ARCADE` to these on Vercel. Redeploy with `scripts/de
 - **LOFI holder badges.** The wallet's LOFI balance (`0xf22d…7503::LOFI::LOFI`) gives a Ranks badge:
   Bronze 1k, Silver 100k, Gold 1M, Whale 10M.
 - Everything is read-only, and the game itself stays on testnet; a Sui address is the same on both networks.
+
+## Weekly LOFI prize pool
+
+A separate contract on **Sui mainnet** (`move-prize/`, module `prize`) holds the prize, in LOFI
+(`0xf22da9a24ad027cccb5f2d496cbe91de953d363513db08a3a734d361c7c17503::LOFI::LOFI`). The game and its Ranks stay on testnet;
+winners are paid to the same address on mainnet.
+
+- **Weeks** run Monday 00:00 UTC to Monday 00:00 UTC (the same numbering as the weekly quests). The server keeps a weekly
+  board of each pilot's best validated run (`week/<n>` in the store).
+- **Open prize** (free for everyone): anyone can deposit LOFI into the pool (sponsors, the Lofi team). Each week a part
+  of it goes to that week's **top 10**: 30 · 20 · 12 · 8 · 6 · 6 · 5 · 5 · 4 · 4%. How much: `PRIZE_OPEN_WEEKLY` (a fixed
+  amount of LOFI per week, capped by the pool), or else `PRIZE_OPEN_SHARE` percent of the pool (default 10).
+- **Entrants' prize** (optional paid entry): when the admin sets an entry fee, players can enter a week; all of that
+  week's fees go to the top 10 players who entered, with the same split. The contract checks each winner entered, and
+  entry fees can never be withdrawn.
+- **Payout**: once a week has ended, the admin opens `/prize.html`, connects the wallet holding the pool's
+  `PrizeAdmin`, checks the winners and signs `pay_week`. A week can be paid once, only after it ends, to at most 10
+  winners per prize. The server never holds a key that can move the LOFI.
+- **In the game**: the **Prize** button shows this week's prize, the live top 10 with what each would win, the countdown
+  and the entry button. `/prize.html` is also where anyone can add LOFI to the pool.
+
+Setting it up (once): open `/prize.html` with no pool configured and press **Publish the contract & create the pool**.
+Your wallet (on mainnet, with a little SUI for gas) publishes `move-prize` (the bytecode in `public/prize-bytecode.json`,
+built with `sui move build --dump-bytecode-as-base64` in `move-prize/`) and creates the pool; you get the `PrizeAdmin`
+and the `UpgradeCap`. Put the two ids it shows into `PRIZE_PACKAGE` and `PRIZE_POOL` and redeploy. Contract tests:
+`cd move-prize && sui move test`.

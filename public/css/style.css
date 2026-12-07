@@ -1028,3 +1028,26 @@ body.game-over #dist, body.game-over #distM, body.game-over #score { visibility:
 .lofi-badge.t-gold { background: #ffcf4d; }
 .lofi-badge.t-whale { background: linear-gradient(90deg, #9fd8ff, #c9a7ff); }
 .md li .lofi-badge { margin: 0 6px 0 0; font-size: 10px; }
+
+/* Weekly LOFI prize */
+.prize-top { display: grid; grid-template-columns: 1.4fr 1fr; gap: 10px; margin-bottom: 10px; }
+.wp-card { background: rgba(13,19,34,0.92); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; }
+.wp-open { border-color: #ffcf4d; box-shadow: 0 0 22px rgba(255,207,77,0.15) inset; }
+.wp-k { font: 11px 'Bungee', Impact, sans-serif; letter-spacing: 1.5px; color: var(--muted); }
+.wp-v { font: 28px 'Bungee', Impact, sans-serif; color: var(--ink); margin: 2px 0; }
+.wp-open .wp-v { color: #ffcf4d; }
+.wp-v small { font: 700 13px 'Chakra Petch', Arial, sans-serif; color: var(--muted); }
+.wp-d { font-size: 12px; color: var(--muted); }
+.wp-d b { color: var(--ink); }
+.wp-ent { grid-column: 1 / -1; text-align: left; display: flex; align-items: center; gap: 14px; justify-content: space-between; border-color: #c9a7ff; }
+.wp-ent .wp-v { color: #c9a7ff; }
+.wp-ent button { white-space: nowrap; }
+.wp-in { font: 14px 'Bungee', Impact, sans-serif; color: #7ee2a8; white-space: nowrap; }
+.wp-pts { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.wp-amt { text-align: right; color: #ffcf4d !important; font-size: 17px !important; }
+.wp-plus { font: 700 11px 'Chakra Petch', Arial, sans-serif; color: #c9a7ff; }
+.wp-entonly { border-style: dashed; }
+.wp-entonly .rk { color: #c9a7ff; font-size: 14px; }
+.prize .lb-rule a { color: var(--accent); }
+.lb-status.good { color: #7ee2a8; } .lb-status.warn { color: #ff9a7a; }
+@media (max-width: 560px) { .prize-top { grid-template-columns: 1fr; } .wp-ent { flex-direction: column; align-items: stretch; } .wp-pts { display: none; } .wp-v { font-size: 24px; } }
