@@ -171,7 +171,7 @@
     rider.position.set(0, 1.12, 0.15);
     player.add(rocket, rider);
     scene.add(player);
-    { const v = root.SkimArt.pilotCanvases("rookie"); setRiderCanvas(v.front, { side: v.side, back: v.back }); }
+    { const v = root.SkimArt.pilotCanvases(); setRiderCanvas(v.front, { side: v.side, back: v.back }); }
     useRiderPose("side");
 
     // Rider views: front (portrait), side (home screen: three-quarter back view, rocket angled up-left) and back (flying away

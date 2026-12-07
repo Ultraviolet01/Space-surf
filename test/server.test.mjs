@@ -90,7 +90,7 @@ test("on-chain: a validated run is sealed: stored on Walrus, then a signed ticke
   assert.equal(Buffer.from(t.prefix).toString(), "spacesurf:v1");
   assert.equal(t.arcade, ARCADE); assert.equal(t.player, p.address);
   assert.equal(Buffer.from(t.run_id).toString("hex"), f.chain.run);
-  assert.deepEqual([t.meters, t.near_misses, t.ship, t.lives_used, t.zone, t.blob_id], ["300", "2", "ace", "0", "1", "blob_1"]);
+  assert.deepEqual([t.meters, t.near_misses, t.ship, t.lives_used, t.zone, t.blob_id], ["300", "2", "rocket", "0", "1", "blob_1"]);
   assert.deepEqual(t.days, [t.day]);
   assert.ok(crypto.verify(null, Buffer.from(s1.ticket, "hex"), pub, Buffer.from(s1.sig, "hex")));
   // sealing again gives the same ticket and doesn't store a second blob

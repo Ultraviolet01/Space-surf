@@ -64,7 +64,7 @@ public struct Arcade has key {
 public struct Entry has copy, drop, store {
     pilot: address,
     name: String,
-    ship: String, // rookie, blaster or ace
+    ship: String, // "rocket", or "yeti<number>" for a Mystic Yeti
     points: u64,
     meters: u64,
     blob_id: String, // Walrus blob with the full record of this run ("" if it couldn't be stored)
