@@ -1039,8 +1039,8 @@ body.game-over #dist, body.game-over #distM, body.game-over #score { visibility:
 .wp-v small { font: 700 13px 'Chakra Petch', Arial, sans-serif; color: var(--muted); }
 .wp-d { font-size: 12px; color: var(--muted); }
 .wp-d b { color: var(--ink); }
-.wp-ent { grid-column: 1 / -1; text-align: left; display: flex; align-items: center; gap: 14px; justify-content: space-between; border-color: #c9a7ff; }
-.wp-ent .wp-v { color: #c9a7ff; }
+.wp-ent { grid-column: 1 / -1; text-align: left; display: flex; align-items: center; gap: 14px; justify-content: space-between; border-color: var(--accent); }
+.wp-ent .wp-v { color: var(--accent); }
 .wp-ent button { white-space: nowrap; }
 .wp-in { font: 14px 'Bungee', Impact, sans-serif; color: #7ee2a8; white-space: nowrap; }
 .wp-pts { font-size: 12px; color: var(--muted); white-space: nowrap; }
@@ -1060,12 +1060,9 @@ body.game-over #dist, body.game-over #distM, body.game-over #score { visibility:
 .mode-opt b { font-family: 'Bungee', Impact, sans-serif; font-weight: normal; font-size: 15px; letter-spacing: 2px; }
 .mode-opt span { font-size: 10.5px; letter-spacing: 0.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .mode-opt.on { background: var(--accent); color: #2a1404; }
-.mode-opt[data-mode="prize"].on { background: #c9a7ff; color: #1d0b3a; }
 .play { flex-direction: column; }
 .play-sub { font-family: system-ui, sans-serif; font-size: 12px; letter-spacing: 1.5px; text-transform: uppercase; opacity: 0.75; }
 .play-sub:empty { display: none; }
-.play.prize { background: #c9a7ff; color: #1d0b3a; box-shadow: 0 7px 0 #7a55b8, 0 12px 30px rgba(201,167,255,0.35); animation: rise 0.5s 0.35s ease-out both; }
-.play.prize:active { box-shadow: 0 2px 0 #7a55b8, 0 6px 16px rgba(201,167,255,0.3); }
 .play.prize .play-label { font-size: 0.8em; }
 .play-note { width: min(320px, 100%); margin-top: 10px; font-size: 12px; line-height: 1.35; color: var(--muted); min-height: 0; }
 .play-note:empty { display: none; }
@@ -1077,7 +1074,6 @@ body.game-over #dist, body.game-over #distM, body.game-over #score { visibility:
 .lb-tabs button { flex: 1 1 0; padding: 8px 6px; border-radius: 10px; border: 1px solid var(--line); background: rgba(13,19,34,0.8); color: var(--muted);
   font-size: 13px; letter-spacing: 0.5px; cursor: pointer; }
 .lb-tabs button.on { background: var(--ink); color: #0b0f1c; border-color: var(--ink); }
-.lb-tabs button[data-tab="prize"].on { background: #c9a7ff; border-color: #c9a7ff; color: #1d0b3a; }
 /* Not much height: the mode switch drops its sublines and the key hint goes (the PLAY button says the fee) */
 @media (max-height: 820px) {
   .mode-opt span { display: none; }
