@@ -354,7 +354,7 @@ function loadAll(list, done) {
   loadScript(list[0], function () { loadAll(list.slice(1), done); }, function () { showError("Could not load " + list[0]); });
 }
 function boot() {
-  loadAll(["js/config.js", "js/traits.js", "js/quests.js", "js/demo.js", "js/audio.js", "js/art.js", "js/looks.js", "js/card.js", "js/scenery.js", "js/pickups.js", "js/game.js", "js/wallet.js", "js/ui.js"], function () {
+  loadAll(["js/config.js", "js/traits.js", "js/quests.js", "js/demo.js", "js/audio.js", "js/art.js", "js/yeti-art.js", "js/looks.js", "js/card.js", "js/scenery.js", "js/pickups.js", "js/game.js", "js/wallet.js", "js/ui.js"], function () {
     try { SkimUI.start(); } catch (e) { showError("Game failed to start: " + e.message); }
   });
 }

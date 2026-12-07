@@ -319,7 +319,7 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
     const id = needPilot(req);
     const h = await holdingsOf(id, { fresh: new URL(req.url).searchParams.has("fresh") });
     await mutate(store, pilotKey(id), (v) => (v.lofi === h.tier ? undefined : { ...v, lofi: h.tier }), { best: 0 });
-    return { yetis: h.yetis.map((y) => ({ number: y.number, name: y.name, pilot: "yeti" + y.number })), lofi: h.lofi, tier: h.tier };
+    return { yetis: h.yetis.map((y) => ({ number: y.number, name: y.name, pilot: "yeti" + y.number, traits: y.traits || {} })), lofi: h.lofi, tier: h.tier };
   }
   // LOFI tiers of pilots by address, for the on-chain Ranks (which only know addresses)
   async function holderTiers(req) {

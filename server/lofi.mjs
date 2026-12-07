@@ -32,7 +32,11 @@ const isYeti = (t) => normType(t) === YETI_NORM;
 function yetiFromJson(id, json) {
   const n = Number(json && json.number);
   if (!Number.isInteger(n) || n <= 0) return null;
-  return { id, number: n, name: (json && json.name) || "Mystic Yeti #" + n, image: YETI_IMAGE(n) };
+  // Traits (Fur, Head Gear, Eyes, Mouth ...) from the NFT's on-chain attributes: the game draws the side and back views from them
+  const traits = {};
+  const list = json && json.attributes && json.attributes.map && json.attributes.map.contents;
+  if (Array.isArray(list)) list.forEach((e) => { if (e && typeof e.key === "string" && typeof e.value === "string") traits[e.key] = e.value; });
+  return { id, number: n, name: (json && json.name) || "Mystic Yeti #" + n, image: YETI_IMAGE(n), traits };
 }
 
 async function all(fetchPage) {
