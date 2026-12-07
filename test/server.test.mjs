@@ -322,7 +322,7 @@ test("Mystic Yeti pilots: only the holder can fly a Yeti; LOFI tier shows on the
 
   const h = await call("GET", "/api/holder", null, a.token);
   assert.equal(h.status, 200);
-  assert.deepEqual(h.body.yetis, [{ number: 4526, name: "Mystic Yeti #4526", pilot: "yeti4526" }]);
+  assert.deepEqual(h.body.yetis, [{ number: 4526, name: "Mystic Yeti #4526", pilot: "yeti4526", traits: {} }]);
   assert.equal(h.body.tier, "silver");
   assert.equal((await call("GET", "/api/holder")).status, 401);
 
