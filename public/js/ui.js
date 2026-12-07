@@ -19,7 +19,7 @@
   let game;
   const S = {
     mode: null,             // "play" while a run screen is up, else null (home and the other panels)
-    pilot: "rookie",        // the chosen pilot's id
+    pilot: "rocket",        // the chosen pilot: "rocket" (empty seat) or one of the wallet's Mystic Yetis
     name: null,             // the pilot name shown on the Ranks (optional)
     token: null,            // proves it's the same pilot to the server (issued after the Sui wallet signs in)
     address: null,          // the pilot's Sui wallet address
@@ -34,18 +34,17 @@
   const yetiNum = id => { const m = YETI_RE.exec(id || ""); return m ? Number(m[1]) : 0; };
   const yetiImageUrl = n => cfg.leaderboard.apiBase + "/yeti/image?n=" + n;
   const LOFI_TIERS = { whale: "LOFI Whale", gold: "LOFI Gold", silver: "LOFI Silver", bronze: "LOFI Bronze" };
-  function PILOT_IDS() { return Art.PILOTS.map(p => p.id).concat(S.yetis.map(y => y.pilot)); }
+  function PILOT_IDS() { return ["rocket"].concat(S.yetis.map(y => y.pilot)); }
   const pilotInfo = id => {
     const n = yetiNum(id);
     if (n) return { id, name: "YETI #" + n, tagline: "Your Mystic Yeti #" + n + ". Only its holder can fly it", shell: YETI_COLOR, yeti: n };
-    return Art.PILOTS.find(p => p.id === id) || Art.PILOTS[0];
+    return { id: "rocket", name: "ROCKET", tagline: S.token ? "No Mystic Yeti in this wallet" : "Connect a wallet that holds a Mystic Yeti to fly as your Yeti", shell: "#ff9a3c" };
   };
-  const PILOT_COLORS = { rookie: "#ff9a3c", blaster: "#ff4d5e", ace: "#3fd0c9" };
-  const pilotColor = id => PILOT_COLORS[id] || pilotInfo(id).shell;   // pilots added later use their own colour
+  const pilotColor = id => pilotInfo(id).shell;
   // Each pilot's three views are drawn once and reused (they are textures for the game). A Yeti's views are drawn
-  // from its NFT art once it has loaded (loadYeti); until then the Rookie stands in.
+  // from its NFT art once it has loaded (loadYeti); until then the seat is empty.
   const views = {};
-  const pilotViews = id => views[id] || (yetiNum(id) ? Art.pilotCanvases("rookie") : (views[id] = Art.pilotCanvases(id)));
+  const pilotViews = id => views[id] || (yetiNum(id) ? Art.pilotCanvases() : (views[id] = Art.pilotCanvases()));
   const yetiLoads = {};
   function loadYeti(n) {
     const id = "yeti" + n;
@@ -67,7 +66,7 @@
     buildPilotPicker();
     const want = store.get(PILOT_KEY);
     if (yetiNum(want) && PILOT_IDS().includes(want) && S.pilot !== want) pickPilot(want);
-    else if (yetiNum(S.pilot) && !PILOT_IDS().includes(S.pilot)) pickPilot("rookie");
+    else if (yetiNum(S.pilot) && !PILOT_IDS().includes(S.pilot)) pickPilot("rocket");
     else refreshHome();
   }
 
@@ -249,9 +248,9 @@
       deep: "Darker, and you see less far ahead.", milky: "The finale: everything moves." };
     $("howZones").innerHTML = cfg.game.zones.map((z, k) => '<div class="zn" style="--zc:' + ZC[z.id] + '"><div class="zn-dot">' + (k + 1) + '</div><div class="zn-body"><div class="zn-n">' +
       esc(z.name) + ' <span class="zn-t">' + T.zoneMinutes(k) + ' min</span></div><div class="zn-d">' + esc(ZD[z.id] || "") + "</div></div></div>").join("");
-    // Page 5: the three pilots
-    $("howModes").innerHTML = Art.PILOTS.map(p => '<div class="md" style="--pc:' + pilotColor(p.id) + '">' + canvasImg(pilotViews(p.id).front, "md-face") +
-      '<div class="md-n">' + esc(p.name) + "</div><ul><li>" + esc(p.tagline) + "</li></ul></div>").join("");
+    // Page 5: pilots are Mystic Yetis
+    $("howModes").innerHTML = '<div class="md" style="--pc:#9fd8ff"><div class="md-n">MYSTIC YETIS</div><ul><li>Hold a Mystic Yeti and it flies your rocket.</li>' +
+      "<li>Only its holder can fly it.</li><li>No Yeti? You fly the rocket on your own.</li></ul></div>";
     // Page 6: a sample streak, 4 days in, with the day-6 reward ahead
     $("howStreak").innerHTML = '<div class="hs-top">' + bigFlame(4, false) + '<div class="qs-big">4<span>DAY STREAK</span></div></div>' +
       '<div class="road">' + [4, 5, 6].map(d => '<div class="rd' + (d === 4 ? " lit" : "") + (d === 5 ? " today" : "") + (d === 6 ? " reward" : "") + '">' +
@@ -359,14 +358,6 @@
   function buildPilotPicker() {
     const box = $("pilotPick");
     box.innerHTML = "";
-    Art.PILOTS.forEach(p => {
-      const b = document.createElement("button");
-      b.className = "pilot-card"; b.dataset.pilot = p.id; b.setAttribute("role", "radio");
-      b.style.setProperty("--pc", pilotColor(p.id));
-      b.innerHTML = '<img alt="" src="' + dataUrl(pilotViews(p.id).front) + '"><span class="pn">' + esc(p.name) + "</span>";
-      b.onclick = () => pickPilot(p.id);
-      box.appendChild(b);
-    });
     // The wallet's Mystic Yetis, each a pilot of its own
     S.yetis.forEach(y => {
       const b = document.createElement("button");
@@ -940,7 +931,7 @@
     if (root.SkimWallet) root.SkimWallet.disconnect();
     S.token = null; S.name = null; S.address = null; store.del(TOKEN_KEY); store.del(NAME_KEY); store.del(ADDR_KEY);
     S.yetis = []; S.tier = null; buildPilotPicker();
-    if (yetiNum(S.pilot)) { S.pilot = "rookie"; applyPilot(); }
+    if (yetiNum(S.pilot)) { S.pilot = "rocket"; applyPilot(); }
     Demo.reset();   // the streak and lives stay on the account, not on a signed-out device
     S.quests = Demo.view(); S.bankLives = Demo.lives();
     refreshHome(); show("menuPanel");
@@ -980,12 +971,17 @@
   // ---------- Ranks ----------
   const fmtM = n => Number(n || 0).toLocaleString() + " pts";
   const faceCache = {};
+  function rocketFace() {
+    const c = document.createElement("canvas"); c.width = c.height = 64;
+    const g = c.getContext("2d"); g.font = "40px serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText("🚀", 32, 35);
+    return dataUrl(c);
+  }
   function pilotFace(id) {
     const img = document.createElement("img");
     img.className = "face"; img.alt = "";
     const n = yetiNum(id);
     if (n) { img.src = yetiImageUrl(n); img.classList.add("yeti-face"); return img; }
-    img.src = faceCache[id] || (faceCache[id] = dataUrl(pilotViews(Art.PILOTS.some(p => p.id === id) ? id : "rookie").front));
+    img.src = faceCache.rocket || (faceCache.rocket = rocketFace());
     return img;
   }
   // A link to the Walrus record of the run behind a Ranks entry (its best run), when it has one
@@ -996,7 +992,7 @@
   }
   function entryNames(e) {
     const n = yetiNum(e.pilot);
-    const ship = n ? "MYSTIC YETI #" + n : Art.PILOTS.some(p => p.id === e.pilot) ? pilotInfo(e.pilot).name : "CUSTOM PILOT";
+    const ship = n ? "MYSTIC YETI #" + n : "ROCKET";
     const tier = e.lofi && LOFI_TIERS[e.lofi] ? '<span class="lofi-badge t-' + esc(e.lofi) + '" title="Holds LOFI on Sui">' + esc(LOFI_TIERS[e.lofi]) + "</span>" : "";
     return '<div class="who"><span class="nm">' + esc(e.username) + "</span>" + tier + '</div><div class="chog">' + esc(ship) + runLink(e) + "</div>";
   }

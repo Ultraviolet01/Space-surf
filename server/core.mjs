@@ -24,7 +24,8 @@ const BOARD_SIZE = 50;
 
 const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 
-const PILOTS = ["rookie", "blaster", "ace"];
+// Without a Yeti the run is flown by the plain rocket
+const PILOTS = ["rocket"];
 // Mystic Yeti pilots: "yeti" + the NFT's number. Only a wallet that holds that Yeti on Sui mainnet can fly it.
 const YETI_RE = /^yeti([1-9][0-9]{0,4})$/;
 
@@ -139,7 +140,7 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
     const id = needPilot(req);
     if (!(await store.read(pilotKey(id))).value?.name) throw new HttpError(403, "Pick a pilot name first");
     const { pilot } = await body(req);
-    let p = PILOTS.includes(pilot) ? pilot : "rookie";
+    let p = "rocket";
     const y = typeof pilot === "string" && pilot.match(YETI_RE);
     if (y) {
       // Checked fresh at every take-off, so a Yeti that was sold can't be flown by its old holder

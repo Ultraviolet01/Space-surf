@@ -65,13 +65,11 @@ const shot = (n) => page.screenshot({ path: `${OUT}/${n}.png` });
 const flying = () => page.evaluate(() => SkimUI._game().state);
 
 await page.goto("http://localhost:3199/#test", { waitUntil: "load" });
-await page.waitForSelector("#pilotPick .pilot-card", { timeout: 20000 });
+await page.waitForSelector("#playBtn", { timeout: 20000 });
 await page.waitForTimeout(1500); await shot("01-home");
-ok((await page.locator(".pilot-card").count()) === 3, "home shows 3 pilots");
+ok((await page.locator(".pilot-card").count()) === 0, "no built-in pilots: the rocket's seat is empty until a Yeti holder connects");
 ok(!(await page.locator("text=/NFT|practice|laser/i").count()), "no NFT / practice / laser wording on home");
 ok(/CONNECT & PLAY/.test(await page.locator("#playBtn").innerText()), "PLAY asks for a wallet first: " + await page.locator("#playBtn").innerText());
-for (const id of ["blaster", "ace", "rookie"]) { await page.click(`.pilot-card[data-pilot="${id}"]`); ok((await page.locator(`.pilot-card[data-pilot="${id}"].on`).count()) === 1, "can pick " + id); }
-await page.click('.pilot-card[data-pilot="ace"]');
 
 // Connect the Sui wallet (signs a free message), then the pilot name
 ok(/^Connect$/.test(await page.locator("#pilotChipText").innerText()), "home button says Connect"); await shot("02-connect");
@@ -92,7 +90,7 @@ const yetiStart = await page.evaluate(async () => {
   return [a.status, b.status];
 });
 ok(yetiStart[0] === 200 && yetiStart[1] === 403, "the server lets the holder fly #4526 and refuses a Yeti they don't hold: " + yetiStart);
-await page.click('.pilot-card[data-pilot="ace"]'); await page.waitForTimeout(300);
+
 // Tapping the name opens the pilot panel to change it
 await page.click("#pilotChip"); await page.waitForSelector("#nameBlock", { state: "visible" });
 ok((await page.locator("#walletAddr").innerText()) === wallet.address, "the panel shows the connected wallet address");
@@ -103,7 +101,7 @@ await page.waitForSelector("#menuPanel.show", { timeout: 4000 });
 
 // Fly
 await page.click("#playBtn"); await page.waitForTimeout(1200); await shot("03-ready");
-ok(/ACE/.test(await page.locator("#msg").innerText()), "ready screen names the pilot");
+ok(/YETI #4526/.test(await page.locator("#msg").innerText()), "ready screen names the Yeti pilot");
 ok(/counts for the Ranks/i.test(await page.locator("#msg").innerText()), "run is registered for the Ranks");
 await page.keyboard.press("Space"); await page.waitForTimeout(1500); await shot("04-flying");
 ok((await flying()) === "playing", "game is playing");
@@ -130,7 +128,7 @@ const inputs = tx ? tx.getData().inputs : [];
 const pureArg = (c, i) => { const a = c.MoveCall.arguments[i]; const inp = inputs[a.Input]; return Buffer.from(inp.Pure.bytes, "base64"); };
 let ticket = null;
 try { ticket = TicketBcs.parse(Uint8Array.from(bcs.vector(bcs.u8()).parse(pureArg(submit, 1)))); } catch (e) {}
-ok(!!ticket && ticket.player === wallet.address && ticket.arcade === ARCADE && ticket.ship === "ace" && ticket.blob_id === "E2eBlob_1" && bcs.vector(bcs.u8()).parse(pureArg(submit, 2)).length === 64,
+ok(!!ticket && ticket.player === wallet.address && ticket.arcade === ARCADE && ticket.ship === "yeti4526" && ticket.blob_id === "E2eBlob_1" && bcs.vector(bcs.u8()).parse(pureArg(submit, 2)).length === 64,
   "the ticket names this wallet, this Arcade, the pilot and the Walrus blob, with a 64-byte referee signature");
 ok(!!named && /^Smoke_/.test(bcs.string().parse(pureArg(named, 1))), "the first save also puts the pilot name on-chain");
 const hint = await page.locator("#endHint").innerText();
@@ -152,9 +150,9 @@ await page.click("#lbBack");
 await page.click("#pilotChip"); await page.waitForSelector("#signOut", { state: "visible" });
 await page.click("#signOut");
 ok(/^Connect$/.test(await page.locator("#pilotChipText").innerText()) && await page.locator("#menuPanel.show").count() === 1, "Disconnect signs the wallet out and returns home");
-ok((await page.locator(".pilot-card").count()) === 3, "home still shows the 3 pilots");
+ok((await page.locator(".pilot-card").count()) === 0, "signing out removes the Yeti pilot");
 ok(!(await page.locator("#workshopBtn, #bankBtn, #workshopPanel").count()), "no Workshop left in the page");
-await page.goto("http://localhost:3199/?r=2", { waitUntil: "load" }); await page.waitForSelector("#pilotPick .pilot-card"); await page.waitForTimeout(1500);
+await page.goto("http://localhost:3199/?r=2", { waitUntil: "load" }); await page.waitForSelector("#playBtn"); await page.waitForTimeout(1500);
 
 // Quests, streak, zones, pickups and lives are the original game's: check they are all still there
 await page.click("#questBtn").catch(() => {}); await page.waitForSelector("#questPanel.show"); await page.waitForTimeout(600); await shot("10-quests");
