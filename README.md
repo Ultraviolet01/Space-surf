@@ -157,7 +157,7 @@ proof (scores, quests, badges, ranks) is on Sui, and every saved run's details a
   Wallet Standard (signing with a real key) and a stand-in Walrus publisher: connect, fly, store on Walrus, auto-save
   (checks the exact `set_name` + `submit_run` transaction), Ranks, quests, disconnect.
 - **No wallet:** `node test/judge-look.mjs` (with `CHROME=`) walks the `?judge` tour: a guest run with a showcase Yeti, a
-  free Cup practice run, on desktop and a phone.
+  free Cup practice run, on desktop and a phone. `node test/judge-video.mjs` records a 30-second video of it (kept out of the repo).
 
 ## Roadmap
 - Server-side replay of runs (seeded world + input log) so the referee signs only runs that were really flown.
