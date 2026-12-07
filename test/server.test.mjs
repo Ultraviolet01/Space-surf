@@ -357,3 +357,11 @@ test("Yeti image proxy", async () => {
   assert.equal(seen[0], "https://mysticyetinft.wal.app/images/4526.png");
   assert.equal((await app.handle(new Request("http://x/api/yeti/image?n=abc"))).status, 400);
 });
+
+test("Yeti image proxy retries when the image site answers with a page", async () => {
+  let n = 0;
+  const fetchImpl = async () => (++n === 1 ? new Response("<html>", { headers: { "content-type": "text/html" } }) : new Response(new Uint8Array([9]), { headers: { "content-type": "image/png" } }));
+  const { app } = setup({ lofi: null, fetchImpl });
+  const r = await app.handle(new Request("http://x/api/yeti/image?n=57"));
+  assert.equal(r.status, 200); assert.equal(n, 2);
+});
