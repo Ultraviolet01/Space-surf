@@ -1,0 +1,141 @@
+// Browser test: node test/e2e.mjs   (CHROME=<chromium path>, SHOTS=<dir>; needs playwright-core)
+// The Sui wallet is a stand-in registered through the Wallet Standard (exactly how real wallets appear to the page),
+// signing with a real ed25519 key in Node. Walrus is a local stand-in publisher. So this runs offline.
+import { createRequire } from "node:module";
+import fs from "node:fs";
+import http from "node:http";
+import { startDev } from "../server/dev.mjs";
+import { testWallet } from "./wallet.mjs";
+import { Transaction } from "@mysten/sui/transactions";
+import { bcs } from "@mysten/sui/bcs";
+import { TicketBcs } from "../server/ticket.mjs";
+const { chromium } = createRequire(import.meta.url)("playwright-core");
+
+const OUT = process.env.SHOTS || "/tmp/hd-shots"; fs.mkdirSync(OUT, { recursive: true });
+let failed = 0;
+const ok = (c, m) => { console.log((c ? "ok   " : "FAIL ") + m); if (!c) failed++; };
+const PKG = "0x" + "c0".repeat(32), ARCADE = "0x" + "a1".repeat(32);
+// Stand-in Walrus publisher: keeps blobs in memory
+const blobs = [];
+const walrusSrv = http.createServer((req, res) => {
+  const chunks = []; req.on("data", (c) => chunks.push(c)); req.on("end", () => {
+    blobs.push({ url: req.url, method: req.method, body: Buffer.concat(chunks).toString() });
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify({ newlyCreated: { blobObject: { blobId: "E2eBlob_" + blobs.length } } }));
+  });
+}).listen(3198);
+const server = await startDev({ port: 3199, env: { SUI_NETWORK: "testnet", SUI_PACKAGE: PKG, SUI_ARCADE: ARCADE, REFEREE_SEED: "11".repeat(32),
+  WALRUS_PUBLISHER: "http://localhost:3198", WALRUS_AGGREGATOR: "https://aggregator.example" } });
+
+const browser = await chromium.launch({ executablePath: process.env.CHROME || undefined, args: ["--use-gl=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
+const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+const errors = [];
+page.on("pageerror", (e) => errors.push("pageerror: " + e.message));
+page.on("console", (m) => { if (m.type() === "error" && !/fonts\.g|Failed to load resource|ERR_/.test(m.text())) errors.push("console: " + m.text()); });
+await page.route(/fonts\.(googleapis|gstatic)\.com/, (r) => r.abort());
+await page.route(/sui\.io/, (r) => r.abort());   // no real chain: the Ranks fall back to the server's board
+// The stand-in wallet: signing happens in Node with a real key; transactions are recorded, not sent
+const wallet = testWallet("e2e-" + Date.now());
+const txs = [];
+await page.exposeFunction("__suiSign", (b64) => wallet.signPersonalMessage(Buffer.from(b64, "base64")));
+await page.exposeFunction("__suiExec", (json) => { txs.push(json); return "DIGEST" + txs.length; });
+await page.addInitScript(({ address, pub }) => {
+  const b64 = (u8) => btoa(String.fromCharCode(...u8));
+  const account = { address, publicKey: new Uint8Array(pub), chains: ["sui:testnet"], features: ["sui:signPersonalMessage", "sui:signAndExecuteTransaction"], label: "Test" };
+  const wallet = {
+    version: "1.0.0", name: "Test Wallet", icon: "data:image/svg+xml;base64,PHN2Zy8+", chains: ["sui:testnet"], accounts: [account],
+    features: {
+      "standard:connect": { version: "1.0.0", connect: async () => ({ accounts: [account] }) },
+      "standard:events": { version: "1.0.0", on: () => () => {} },
+      "sui:signPersonalMessage": { version: "1.1.0", signPersonalMessage: async ({ message }) => ({ bytes: b64(message), signature: await window.__suiSign(b64(message)) }) },
+      "sui:signAndExecuteTransaction": { version: "2.0.0", signAndExecuteTransaction: async ({ transaction }) => ({ digest: await window.__suiExec(await transaction.toJSON()), bytes: "", signature: "", effects: "" }) },
+    },
+  };
+  const cb = ({ register }) => register(wallet);
+  try { window.dispatchEvent(new CustomEvent("wallet-standard:register-wallet", { detail: cb })); } catch (e) {}
+  window.addEventListener("wallet-standard:app-ready", (e) => cb(e.detail));
+}, { address: wallet.address, pub: [...wallet.keypair.getPublicKey().toRawBytes()] });
+const shot = (n) => page.screenshot({ path: `${OUT}/${n}.png` });
+const flying = () => page.evaluate(() => SkimUI._game().state);
+
+await page.goto("http://localhost:3199/#test", { waitUntil: "load" });
+await page.waitForSelector("#pilotPick .pilot-card", { timeout: 20000 });
+await page.waitForTimeout(1500); await shot("01-home");
+ok((await page.locator(".pilot-card").count()) === 3, "home shows 3 pilots");
+ok(!(await page.locator("text=/NFT|practice|laser/i").count()), "no NFT / practice / laser wording on home");
+ok(/CONNECT & PLAY/.test(await page.locator("#playBtn").innerText()), "PLAY asks for a wallet first: " + await page.locator("#playBtn").innerText());
+for (const id of ["blaster", "ace", "rookie"]) { await page.click(`.pilot-card[data-pilot="${id}"]`); ok((await page.locator(`.pilot-card[data-pilot="${id}"].on`).count()) === 1, "can pick " + id); }
+await page.click('.pilot-card[data-pilot="ace"]');
+
+// Connect the Sui wallet (signs a free message), then the pilot name
+ok(/^Connect$/.test(await page.locator("#pilotChipText").innerText()), "home button says Connect"); await shot("02-connect");
+await page.click("#pilotChip");
+await page.waitForFunction(() => /^Pilot_/.test(document.getElementById("pilotChipText").textContent), null, { timeout: 8000 });
+ok(await page.locator("#menuPanel.show").count() === 1 && !(await page.locator("#pilotPanel.show").count()), "Connect opens the wallet straight from home, no extra page");
+ok(true, "connected with a Sui wallet and got a pilot name: " + await page.locator("#pilotChipText").innerText());
+// Tapping the name opens the pilot panel to change it
+await page.click("#pilotChip"); await page.waitForSelector("#nameBlock", { state: "visible" });
+ok((await page.locator("#walletAddr").innerText()) === wallet.address, "the panel shows the connected wallet address");
+await page.fill("#pilotInput", "Smoke_" + Math.floor(Math.random() * 1e6));
+await page.click("#pilotSave");
+await page.waitForFunction(() => /Saved/.test(document.getElementById("pilotStatus").textContent), null, { timeout: 8000 });
+await page.waitForSelector("#menuPanel.show", { timeout: 4000 });
+
+// Fly
+await page.click("#playBtn"); await page.waitForTimeout(1200); await shot("03-ready");
+ok(/ACE/.test(await page.locator("#msg").innerText()), "ready screen names the pilot");
+ok(/counts for the Ranks/i.test(await page.locator("#msg").innerText()), "run is registered for the Ranks");
+await page.keyboard.press("Space"); await page.waitForTimeout(1500); await shot("04-flying");
+ok((await flying()) === "playing", "game is playing");
+const t0 = Date.now();
+while (Date.now() - t0 < 70000 && (await flying()) === "playing") { await page.mouse.move(640 + Math.sin(Date.now() / 300) * 300, 360 + Math.cos(Date.now() / 250) * 200); await page.waitForTimeout(200); }
+await page.waitForSelector("#hsScreen.show, #gameOver.show", { timeout: 15000 });
+if (await page.locator("#hsScreen.show").count()) { await page.waitForSelector("#hsScreen.ready", { timeout: 8000 }); await shot("05-newbest"); await page.keyboard.press("Space"); }
+await page.waitForSelector("#gameOver.show", { timeout: 8000 }); await page.waitForTimeout(2000); await shot("06-gameover");
+await page.waitForFunction(() => /Ranks/.test(document.getElementById("goRank").textContent), null, { timeout: 8000 }).catch(() => {});
+const rank = (await page.locator("#goRank").innerText()).replace(/\n/g, " ");
+ok(/rank 1/.test(rank), "run reached the online Ranks: " + rank);
+// Save on-chain: the server stores the run on Walrus and signs a ticket; the wallet sends set_name + submit_run
+await page.waitForSelector("#chainBtn", { state: "visible", timeout: 8000 }); await shot("06b-save-onchain");
+await page.waitForFunction(() => /Saved on Sui/.test(document.getElementById("chainBtnLabel").textContent), null, { timeout: 15000 });
+ok(blobs.length === 1 && blobs[0].method === "PUT" && /^\/v1\/blobs\?epochs=\d+$/.test(blobs[0].url), "the run record was stored on Walrus");
+const record = blobs[0] && JSON.parse(blobs[0].body).record;
+ok(record && record.player === wallet.address && record.game === "space-surf" && record.meters > 0, "the Walrus record is this run, for this wallet");
+const tx = txs[0] ? Transaction.from(txs[0]) : null;
+const cmds = tx ? tx.getData().commands.filter((c) => c.MoveCall) : [];
+const call = (fn) => cmds.find((c) => c.MoveCall.module === "arcade" && c.MoveCall.function === fn);
+const submit = call("submit_run"), named = call("set_name");
+ok(!!submit && submit.MoveCall.package === PKG && tx.getData().sender === wallet.address, "the run saves on-chain by itself: submit_run on the arcade contract from the player's wallet");
+const inputs = tx ? tx.getData().inputs : [];
+const pureArg = (c, i) => { const a = c.MoveCall.arguments[i]; const inp = inputs[a.Input]; return Buffer.from(inp.Pure.bytes, "base64"); };
+let ticket = null;
+try { ticket = TicketBcs.parse(Uint8Array.from(bcs.vector(bcs.u8()).parse(pureArg(submit, 1)))); } catch (e) {}
+ok(!!ticket && ticket.player === wallet.address && ticket.arcade === ARCADE && ticket.ship === "ace" && ticket.blob_id === "E2eBlob_1" && bcs.vector(bcs.u8()).parse(pureArg(submit, 2)).length === 64,
+  "the ticket names this wallet, this Arcade, the pilot and the Walrus blob, with a 64-byte referee signature");
+ok(!!named && /^Smoke_/.test(bcs.string().parse(pureArg(named, 1))), "the first save also puts the pilot name on-chain");
+const hint = await page.locator("#endHint").innerText();
+ok(/transaction/.test(hint) && /Walrus/.test(hint) && /on-chain Ranks/.test(hint), "links to the transaction, the Walrus record and the on-chain Ranks: " + hint); await shot("06c-saved-onchain");
+await page.click("#endLbBtn"); await page.waitForSelector("#lbPanel.show"); await page.waitForTimeout(1200); await shot("07-ranks");
+ok(/Smoke_/.test(await page.locator("#lbList").innerText() + await page.locator("#lbPodium").innerText()), "ranks lists the pilot");
+await page.click("#lbBack");
+
+// Signing out (Disconnect) and back to a fresh page
+await page.click("#pilotChip"); await page.waitForSelector("#signOut", { state: "visible" });
+await page.click("#signOut");
+ok(/^Connect$/.test(await page.locator("#pilotChipText").innerText()) && await page.locator("#menuPanel.show").count() === 1, "Disconnect signs the wallet out and returns home");
+ok((await page.locator(".pilot-card").count()) === 3, "home still shows the 3 pilots");
+ok(!(await page.locator("#workshopBtn, #bankBtn, #workshopPanel").count()), "no Workshop left in the page");
+await page.goto("http://localhost:3199/?r=2", { waitUntil: "load" }); await page.waitForSelector("#pilotPick .pilot-card"); await page.waitForTimeout(1500);
+
+// Quests, streak, zones, pickups and lives are the original game's: check they are all still there
+await page.click("#questBtn").catch(() => {}); await page.waitForSelector("#questPanel.show"); await page.waitForTimeout(600); await shot("10-quests");
+const qtext = await page.locator("#questPanel").innerText();
+ok(/streak/i.test(qtext) && /DAILY/i.test(qtext) && /WEEKLY/i.test(qtext), "quests screen has dailies, weekly and the streak");
+await page.click("#questBack"); await page.click("#howBtn");
+for (let i = 0; i < 7; i++) { await page.waitForTimeout(400); await shot("11-how-" + (i + 1)); if (i < 6) await page.click("#howNext"); }
+ok(/ON SUI/i.test(await page.locator("#howPanel").innerText()) && /Walrus/.test(await page.locator("#howPanel").innerText()) && /Save on-chain/.test(await page.locator("#howPanel").innerText()), "How to play explains Sui, Walrus and saving on-chain");
+ok(!/\badena\b|gno\.land|\bgnot?\b|realm/i.test(await page.content()), "no Adena or Gno left in the page");
+ok(!(await page.locator("#howPanel").innerText()).match(/NFT|laser|Monad/i), "How to play has no NFT / laser wording");
+ok(errors.length === 0, "no page or console errors" + (errors.length ? ": " + errors.join(" | ") : ""));
+await browser.close(); server.close(); walrusSrv.close();
+console.log(failed ? failed + " check(s) failed" : "all checks passed"); process.exit(failed ? 1 : 0);
