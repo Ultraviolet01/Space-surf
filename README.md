@@ -10,6 +10,7 @@ quests and 26 badges on-chain.
 | | |
 |---|---|
 | **Play** | https://skimlark.vercel.app |
+| **Code** | https://github.com/Ultraviolet01/space-surf |
 | **Network** | Sui testnet + Walrus testnet (free to play and to store; mainnet is one setting away, see below) |
 | **Package / Arcade object** | _set after publishing (see "Deploy the contract")_ |
 
