@@ -1,0 +1,184 @@
+# Space Surf
+
+**A 3D space-dodge game where every run is refereed, signed, saved on Sui, and recorded in full on Walrus.**
+
+Pick a pilot, fly through five zones, scrape past asteroids for bonus points, keep a daily streak and work through
+six months of quests. Connect a **Sui wallet** and every finished run is stored on **Walrus** and saved to Space Surf's
+`arcade` Move contract on **Sui testnet**, which checks each run itself and keeps the public Ranks, pilot records,
+quests and 26 badges on-chain.
+
+| | |
+|---|---|
+| **Play** | https://skimlark.vercel.app |
+| **Network** | Sui testnet + Walrus testnet (free to play and to store; mainnet is one setting away, see below) |
+| **Package / Arcade object** | _set after publishing (see "Deploy the contract")_ |
+
+> **Short description:** Space Surf is an arcade space-dodge game whose leaderboard lives in a Sui Move contract. A
+> server referee checks each run is physically possible, stores the full run record on Walrus and signs a ticket
+> holding the Walrus blob id; the player's own wallet submits it; the contract verifies the signature, Arcade, sender
+> and replay itself, then updates the on-chain Ranks, quests and badges.
+
+---
+
+## How to play (2 minutes)
+1. Open **https://skimlark.vercel.app**, pick a pilot (Rookie, Blaster or Ace) and press **CONNECT & PLAY**. A Sui wallet
+   is needed to fly, because every run is saved on-chain.
+2. Steer with the mouse, touch or arrow keys. Dodge asteroids and debris; the speed keeps rising.
+   - **1 metre = 1 point**, and every **near miss** (scraping past a rock) is **+50**.
+   - **Stardust**: every 100 is an extra life. **Power-ups**: Dash, Magnet, Slow-mo, Nova, Radar, Mystery box.
+   - **Zones**: Outer Space → Asteroid Belt → Galactic Drift → Deep Space → Milky Way, then the loop gets longer.
+3. Tap **Connect** (top right). Your Sui wallet (Slush, Suiet, Phantom or any Wallet Standard wallet) opens straight
+   away: approve the free sign-in message (nothing is sent to the chain). You get a pilot name; tap it to change it.
+4. Fly a run. When it ends, the server stores the run's full record on **Walrus**, then your wallet asks you to approve
+   the save: it calls `submit_run` on the arcade contract (a small SUI gas fee). If you decline, **Save on-chain** stays
+   on the game-over card to retry.
+5. Open **Ranks**: it reads live from the Arcade object on Sui ("ON SUI"). **Quests** shows dailies, the weekly, your
+   streak and badges.
+
+## How it uses the Sui Stack
+
+| Piece | What it does in Space Surf |
+|---|---|
+| **Sui** (Move contract `move/sources/arcade.move`) | The source of truth: verifies every run ticket with `sui::ed25519`, rejects replays, recomputes points, keeps the Ranks (top 100 inside the shared `Arcade` object), pilot records, streaks, quests and badges |
+| **Walrus** | Stores each saved run's full record (distance, points, near misses, run time, pickups, quests, the referee's signature). The blob id is signed into the ticket, kept with the pilot's best run on-chain, and emitted in `RunSaved` |
+| **Sui wallets** (Wallet Standard) | Sign-in with `signPersonalMessage` (free, nothing on-chain) and saving with `signAndExecuteTransaction`; plain keys and zkLogin accounts both work |
+
+### 1. The contract referees the leaderboard itself
+A browser can be tampered with, so a score is never just believed. The server checks the run was possible (distance
+against real elapsed time, near-miss limits) and signs a **ticket** (BCS-encoded) with its ed25519 referee key. The
+player's own wallet submits it, and `submit_run` aborts unless:
+
+| The contract checks | So it stops |
+|---|---|
+| the ed25519 signature matches the referee key | forged or edited tickets |
+| the ticket's player is the transaction sender | submitting someone else's run |
+| the ticket's Arcade is this Arcade object | replaying tickets on another deployment or network |
+| the run id was never seen | submitting a run twice |
+| near misses ≤ metres/5 + 3, zone, lives, day ranges | impossible numbers |
+
+Limit worth knowing: the referee checks that a run is *possible* for its length of time, not that it was actually
+played. Someone calling the API directly could claim the best possible run for the time they waited. Re-simulating
+runs from a seed and input log on the server would close this (see Roadmap).
+
+### 2. Every run's full record on Walrus
+Saving is two steps so the game-over card never waits: `POST /api/run/finish` validates and ranks the run, then
+`POST /api/run/seal` (when the player saves) stores the record on Walrus and signs the ticket with its blob id. The
+record is signed by the referee too, so anyone can check it off-chain. If Walrus is unreachable the run still saves
+on-chain, with an empty blob id.
+
+### 3. Six months of quests and 26 badges, on-chain
+Quests run from Dec 2026 to Jun 2027: 3 dailies (easy, medium, hard) and 1 weekly, never repeating. Each ticket also
+carries the quests finished in the last 7 days and the days played; the contract stores each quest once per pilot.
+
+Every badge has Bronze, Silver, Gold and Platinum tiers, worked out by the contract (`badges_of`):
+- **Quest families:** Long Hauler, Mileage Master, Stardust Collector, Power Pilot, Horn Hunter, Daredevil,
+  Steady Hands, Flight Time, Frequent Flyer, Dedicated
+- **Skill feats:** Grazer (near misses in a run), Ghost Run (distance without a life), Hairsbreadth (near misses per km)
+- **Zones:** Explorer (zones reached), Loop the Loop (past the Milky Way)
+- **Season:** a badge for each month Dec 2026 to Jun 2027, plus Full Season
+- **On-chain:** Streak, On-chain Pilot (runs saved), Top Gun (best rank ever)
+
+Tier thresholds are written once in `public/js/quests.js`; `npm run gen` generates `move/sources/badges.move` from
+them, and a test fails if the two drift.
+
+### 4. Readable from anywhere
+- The whole Ranks board is a field of the shared `Arcade` object, so one object read shows it (the game does this over
+  gRPC, with the server's board only as a fallback).
+- Read functions for apps and other packages: `board`, `rank_of`, `best_of`, `best_blob_of`, `streak_of`, `runs_of`,
+  `meters_of`, `name_of`, `badges_of`, `quests_done_of`, `pilot_count`.
+- Admin (whoever holds the `AdminCap`): `set_referee`, `set_paused`. Transfer the cap to hand over the role.
+
+## How it fits together
+
+```mermaid
+flowchart LR
+    subgraph Browser["Player's browser"]
+        Game["Game<br/>three.js, quests, Ranks"]
+        Wallet["Sui wallet"]
+    end
+    subgraph Vercel["Vercel"]
+        Api["Referee API<br/>validates runs,<br/>signs tickets"]
+        Redis[("Upstash Redis<br/>sessions, quests,<br/>streak lives")]
+    end
+    Walrus[("Walrus<br/>full run records")]
+    Arcade[("Sui: arcade contract<br/>Ranks, pilots, quests,<br/>badges")]
+    Game -- "1. Connect: sign a free message" --> Wallet
+    Game -- "2. start / finish run" --> Api
+    Api <--> Redis
+    Game -- "3. seal" --> Api
+    Api -- "4. store record" --> Walrus
+    Api -- "5. ticket + blob id + signature" --> Game
+    Game -- "6. auto-save" --> Wallet
+    Wallet -- "7. submit_run(ticket, sig)" --> Arcade
+    Game -- "8. read the Arcade object" --> Arcade
+```
+
+| What | Where |
+|---|---|
+| The contract | `move/sources/arcade.move` (runs, tickets, Ranks, badges, admin), `move/sources/badges.move` (generated) |
+| Contract tests | `move/tests/arcade_tests.move` (a full session, plus forged, replayed, wrong-Arcade and stolen tickets refused), `move/tests/fixtures.move` (tickets signed by the real server code, generated) |
+| Game, quests, UI | `public/js/` (`game.js`, `quests.js`, `ui.js`) |
+| Sui wallets (connect, sign, transactions, reads) | `public/js/wallet.js`, with `public/vendor/sui.js` built from the official SDK (`src/sui-browser.mjs`) |
+| Referee API, tickets, Walrus | `server/core.mjs`, `server/ticket.mjs` (BCS ticket), `server/sui.mjs` (sign-in check), `server/walrus.mjs` |
+| Storage | `server/store.mjs` (Upstash Redis with compare-and-swap) |
+
+**Why a database as well?** Redis holds sign-in challenges, run sessions (the referee must see a run start before it
+signs its end), runs waiting to be saved, and streak lives, which are spent during play. Everything that counts as
+proof (scores, quests, badges, ranks) is on Sui, and every saved run's details are on Walrus.
+
+## Quality and testing
+- **Contract:** `sui move test` in `move/`: a full session and every refusal, using tickets signed by the server's own
+  code (`move/tests/fixtures.move`, regenerated by `npm run gen` and checked by `npm test`).
+- **JavaScript:** `npm test`: API, sign-in with real Sui signatures, tickets (BCS round trip), Walrus client,
+  storage, Vercel entry, quests and badges.
+- **Browser:** `npm run test:browser` plays the real game in Chromium with a stand-in Sui wallet registered through the
+  Wallet Standard (signing with a real key) and a stand-in Walrus publisher: connect, fly, store on Walrus, auto-save
+  (checks the exact `set_name` + `submit_run` transaction), Ranks, quests, disconnect.
+
+## Roadmap
+- Server-side replay of runs (seeded world + input log) so the referee signs only runs that were really flown.
+- Platinum badges as Sui objects (NFT trophies) in the pilot's wallet.
+- Weekly tournaments with prize pools paid out by the contract.
+- A small SDK so other games can reuse the referee + ticket + Walrus pattern.
+
+## Run locally
+```
+npm install
+npm run dev              # http://localhost:3000 (in-memory store; on-chain saving off until the Sui settings are set)
+npm test                 # API, sign-in, tickets, Walrus, storage, quests and badges
+npm run test:browser     # CHROME=/path/to/chromium for a browser that isn't Playwright's own
+cd move && sui move test # the Move contract
+npm run gen              # after changing badges in quests.js or the ticket format: regenerates the Move files
+npm run build:sui        # after upgrading @mysten/sui: rebuilds public/vendor/sui.js
+```
+
+## Deploy the contract (Sui testnet)
+1. Install the Sui CLI, switch it to testnet (`sui client switch --env testnet`) and get free test SUI for your
+   address with `sui client faucet` (or at https://faucet.sui.io).
+2. Publish: `cd move && sui client publish --gas-budget 200000000`. From the output note the **package id**, the shared
+   **Arcade** object id and the **AdminCap** object id (owned by you).
+3. Make a referee key and give the contract its public half:
+   ```sh
+   export REFEREE_SEED=$(openssl rand -hex 32)      # keep this secret; it goes to Vercel too
+   sui client call --package <package> --module arcade --function set_referee \
+     --args <AdminCap> <Arcade> $(node scripts/referee-key.mjs) --gas-budget 10000000
+   ```
+4. Keep the AdminCap in a wallet you control: it can rotate the referee key and pause submissions.
+
+## Deploy on Vercel
+1. Import the repo in Vercel. `vercel.json` already sets it up: no framework, no build, static files from `public/`,
+   and every `/api/*` request goes to the function in `api/index.mjs`.
+2. **Storage:** in the project, open Storage, add **Upstash for Redis** from the Marketplace and connect it. That sets
+   `KV_REST_API_URL` and `KV_REST_API_TOKEN`.
+3. **Environment variables** (see `.env.example`): `SESSION_SECRET`, `SUI_PACKAGE`, `SUI_ARCADE` and `REFEREE_SEED`
+   (secret). The network defaults to testnet, and Walrus uses the free public testnet publisher and aggregator, so
+   nothing else is needed.
+4. Deploy. Without the Sui settings the game still works, without saving on-chain.
+
+Players need a Sui wallet switched to **Testnet** and a little free test SUI from https://faucet.sui.io for gas.
+Testnet (Sui and Walrus) is reset from time to time, which wipes the Ranks and the run records.
+
+### Moving to mainnet later
+Publish the contract on mainnet, set `SUI_NETWORK=mainnet` and the new `SUI_PACKAGE` / `SUI_ARCADE`, and set
+`WALRUS_PUBLISHER`: there is no free mainnet publisher, since storing costs WAL and a little SUI. Run your own
+(`walrus publisher` with a funded wallet) or use a paid one. No code changes.

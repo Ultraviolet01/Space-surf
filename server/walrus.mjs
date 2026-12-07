@@ -1,0 +1,35 @@
+// Walrus storage for run records, over the HTTP publisher/aggregator API.
+//   store(bytes) -> blob id   (PUT <publisher>/v1/blobs?epochs=N)
+//   url(blobId)  -> where anyone can read it back (GET <aggregator>/v1/blobs/<blobId>)
+// On testnet, Mysten's public publisher stores blobs for free (testnet data can be wiped when testnet resets).
+// On mainnet, storing costs WAL and a little SUI, paid by the publisher: run your own (walrus publisher) or use a
+// paid one; WALRUS_PUBLISHER_TOKEN is sent as a Bearer token if your publisher needs one.
+
+export const DEFAULT_AGGREGATOR = { mainnet: "https://aggregator.walrus-mainnet.walrus.space", testnet: "https://aggregator.walrus-testnet.walrus.space" };
+// Only testnet has a free public publisher; on mainnet WALRUS_PUBLISHER must be set
+export const DEFAULT_PUBLISHER = { testnet: "https://publisher.walrus-testnet.walrus.space" };
+
+export function walrus({ publisher, aggregator, epochs = 5, token = "", fetchImpl = (...a) => fetch(...a), timeoutMs = 20000 } = {}) {
+  const pub = (publisher || "").replace(/\/+$/, "");
+  const agg = (aggregator || "").replace(/\/+$/, "");
+  return {
+    enabled: !!pub,
+    async store(bytes) {
+      if (!pub) throw new Error("Walrus publisher is not configured");
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), timeoutMs);
+      try {
+        const res = await fetchImpl(pub + "/v1/blobs?epochs=" + Math.max(1, epochs | 0), {
+          method: "PUT", body: bytes, signal: ctl.signal,
+          headers: { "content-type": "application/octet-stream", ...(token ? { authorization: "Bearer " + token } : {}) },
+        });
+        const j = await res.json().catch(() => null);
+        if (!res.ok || !j) throw new Error("Walrus publisher: HTTP " + res.status);
+        const id = j.newlyCreated?.blobObject?.blobId || j.alreadyCertified?.blobId;
+        if (typeof id !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(id)) throw new Error("Walrus publisher: no blob id in the reply");
+        return id;
+      } finally { clearTimeout(timer); }
+    },
+    url: (blobId) => (agg && blobId ? agg + "/v1/blobs/" + blobId : null),
+  };
+}
