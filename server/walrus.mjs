@@ -14,12 +14,13 @@ export function walrus({ publisher, aggregator, epochs = 5, token = "", fetchImp
   const agg = (aggregator || "").replace(/\/+$/, "");
   return {
     enabled: !!pub,
-    async store(bytes) {
+    // opts.epochs overrides how long this blob is kept (e.g. longer for leaderboard snapshots)
+    async store(bytes, opts = {}) {
       if (!pub) throw new Error("Walrus publisher is not configured");
       const ctl = new AbortController();
       const timer = setTimeout(() => ctl.abort(), timeoutMs);
       try {
-        const res = await fetchImpl(pub + "/v1/blobs?epochs=" + Math.max(1, epochs | 0), {
+        const res = await fetchImpl(pub + "/v1/blobs?epochs=" + Math.max(1, (opts.epochs || epochs) | 0), {
           method: "PUT", body: bytes, signal: ctl.signal,
           headers: { "content-type": "application/octet-stream", ...(token ? { authorization: "Bearer " + token } : {}) },
         });

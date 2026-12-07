@@ -231,3 +231,83 @@ test("streak: 3 days in a row banks 1 life, 6 days +2, saved to the account; a m
   assert.equal(q.rec.lives, 1);
 });
 
+
+test("the board links each pilot's best run to its Walrus record once it's saved", async () => {
+  const seed = "11".repeat(32), ARCADE = "0x" + "a1".repeat(32), PKG = "0x" + "b2".repeat(32);
+  const walrus = { enabled: true, store: async () => "BestRunBlob", url: (id) => (id ? "https://agg/v1/blobs/" + id : null) };
+  const { call, join, advance } = setup({ walrus, env: { REFEREE_SEED: seed, SUI_PACKAGE: PKG, SUI_ARCADE: ARCADE } });
+  const p = await join("blob-1", "Linker");
+  const runId = (await call("POST", "/api/run/start", { pilot: "ace" }, p.token)).body.runId;
+  advance(30_000);
+  const f = (await call("POST", "/api/run/finish", { runId, meters: 300, durationMs: 29_000 }, p.token)).body;
+  assert.equal((await call("GET", "/api/leaderboard")).body.entries[0].blobId, "");
+  await call("POST", "/api/run/seal", { run: f.chain.run }, p.token);
+  assert.equal((await call("GET", "/api/leaderboard")).body.entries[0].blobId, "BestRunBlob");
+  assert.equal((await call("GET", "/api/config")).body.walrusAggregator, "https://agg/v1/blobs");
+});
+
+test("weekly snapshot: the Ranks go to Walrus, signed, once a day, only for the cron", async () => {
+  const seed = "11".repeat(32), ARCADE = "0x" + "a1".repeat(32), PKG = "0x" + "b2".repeat(32);
+  const stored = [];
+  let fail = false;
+  const walrus = { enabled: true, url: (id) => "https://agg/v1/blobs/" + id,
+    async store(bytes, opts) { if (fail) throw new Error("503"); stored.push({ doc: JSON.parse(Buffer.from(bytes).toString()), opts }); return "Snap" + stored.length; } };
+  // A stand-in Sui client that serves an Arcade object with two pilots on its board
+  const { ArcadeBcs } = await import("../server/board.mjs");
+  const a1 = "0x" + "01".repeat(32), a2 = "0x" + "02".repeat(32), uid = "0x" + "09".repeat(32);
+  const content = ArcadeBcs.serialize({ id: ARCADE, referee: [], paused: false, pilots: { id: uid, size: 2 }, names: { id: uid, size: 2 }, used: { id: uid, size: 3 },
+    board: [{ pilot: a1, name: "Ace_One", ship: "ace", points: 900, meters: 700, blob_id: "R1" }, { pilot: a2, name: "Two", ship: "rookie", points: 500, meters: 500, blob_id: "" }],
+    pilot_count: 2, total_runs: 3, total_meters: 1500, total_quests: 0 }).toBytes();
+  const sui = { getObject: async ({ objectId }) => { assert.equal(objectId, ARCADE); return { object: { content } }; } };
+  const env = { REFEREE_SEED: seed, SUI_PACKAGE: PKG, SUI_ARCADE: ARCADE, CRON_SECRET: "cron-s3cret", WALRUS_SNAPSHOT_EPOCHS: "40" };
+  const { app, call, advance } = setup({ walrus, sui, env });
+  const snap = async (auth) => { const r = await app.handle(new Request("http://x/api/snapshot", { headers: auth ? { authorization: auth } : {} })); return { status: r.status, body: await r.json() }; };
+
+  assert.equal((await snap()).status, 401);
+  assert.equal((await snap("Bearer wrong")).status, 401);
+  assert.deepEqual((await call("GET", "/api/snapshots")).body.snapshots, []);
+
+  const s1 = await snap("Bearer cron-s3cret");
+  assert.equal(s1.status, 200); assert.equal(s1.body.status, "stored"); assert.equal(s1.body.blobId, "Snap1");
+  assert.equal(stored[0].opts.epochs, 40);
+  const doc = stored[0].doc.snapshot;
+  assert.equal(doc.kind, "leaderboard-snapshot"); assert.equal(doc.source, "sui"); assert.equal(doc.runs, 3);
+  assert.deepEqual(doc.entries.map((e) => [e.rank, e.name, e.points, e.blobId]), [[1, "Ace_One", 900, "R1"], [2, "Two", 500, ""]]);
+  const pub = crypto.createPublicKey({ key: Buffer.concat([Buffer.from("302a300506032b6570032100", "hex"), Buffer.from(refereeFromSeed(seed).publicHex, "hex")]), format: "der", type: "spki" });
+  assert.ok(crypto.verify(null, Buffer.from(JSON.stringify(doc)), pub, Buffer.from(stored[0].doc.sig, "hex")));
+
+  // once a day
+  assert.equal((await snap("Bearer cron-s3cret")).body.status, "exists");
+  assert.equal(stored.length, 1);
+  const list = (await call("GET", "/api/snapshots")).body.snapshots;
+  assert.equal(list.length, 1);
+  assert.deepEqual(list[0].top, [{ name: "Ace_One", points: 900 }, { name: "Two", points: 500 }]);
+  assert.equal(list[0].url, "https://agg/v1/blobs/Snap1");
+
+  // a week later; a failed attempt can be retried the same day; newest first
+  advance(7 * 86_400_000);
+  fail = true;
+  assert.equal((await snap("Bearer cron-s3cret")).status, 502);
+  fail = false;
+  assert.equal((await snap("Bearer cron-s3cret")).body.blobId, "Snap2");
+  assert.deepEqual((await call("GET", "/api/snapshots")).body.snapshots.map((x) => x.blobId), ["Snap2", "Snap1"]);
+
+  // no CRON_SECRET set: nobody can trigger it
+  const open = setup({ walrus, env: { REFEREE_SEED: seed } });
+  assert.equal((await open.app.handle(new Request("http://x/api/snapshot", { headers: { authorization: "Bearer " } }))).status, 401);
+});
+
+test("snapshot without the contract uses the server's board", async () => {
+  const stored = [];
+  const walrus = { enabled: true, url: (id) => "u/" + id, async store(bytes) { stored.push(JSON.parse(Buffer.from(bytes).toString())); return "S"; } };
+  const { app, join, call, advance } = setup({ walrus, env: { CRON_SECRET: "c" } });
+  const p = await join("snap-srv", "Solo");
+  const { body: s } = await call("POST", "/api/run/start", { pilot: "rookie" }, p.token);
+  advance(4000);
+  await call("POST", "/api/run/finish", { runId: s.runId, meters: 70, durationMs: 4000 }, p.token);
+  const r = await app.handle(new Request("http://x/api/snapshot", { method: "POST", headers: { authorization: "Bearer c" } }));
+  assert.equal(r.status, 200);
+  assert.equal(stored[0].snapshot.source, "server");
+  assert.deepEqual(stored[0].snapshot.entries.map((e) => [e.name, e.points, e.address]), [["Solo", 70, p.address]]);
+  assert.equal(stored[0].sig, null);   // no referee key set: unsigned
+});

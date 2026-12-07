@@ -19,3 +19,12 @@ test("stores a blob with the publisher and reads it back from the aggregator", a
   await assert.rejects(walrus({}).store(Buffer.from("x")));
   assert.equal(walrus({}).enabled, false);
 });
+
+test("a blob can be kept for longer than the default", async () => {
+  let url;
+  const w = walrus({ publisher: "https://pub", epochs: 5, fetchImpl: async (u) => { url = u; return new Response(JSON.stringify({ newlyCreated: { blobObject: { blobId: "X" } } })); } });
+  await w.store(Buffer.from("x"), { epochs: 50 });
+  assert.equal(url, "https://pub/v1/blobs?epochs=50");
+  await w.store(Buffer.from("x"));
+  assert.equal(url, "https://pub/v1/blobs?epochs=5");
+});

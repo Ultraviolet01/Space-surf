@@ -999,3 +999,14 @@ body.game-over #dist, body.game-over #distM, body.game-over #score { visibility:
 .wallet-pick-title { font: 16px 'Bungee', Impact, sans-serif; letter-spacing: 1px; margin-bottom: 4px; }
 .wallet-pick-item { display: flex; align-items: center; gap: 10px; justify-content: flex-start; }
 .wallet-pick-item img { width: 24px; height: 24px; border-radius: 6px; }
+
+/* Walrus links on the Ranks: each entry's best run, and the weekly snapshots */
+.run-link { display: inline-block; margin-left: 8px; font-size: 11px; font-weight: 700; letter-spacing: .5px; color: #3fd0c9; text-decoration: none; border: 1px solid rgba(63,208,201,.45); border-radius: 999px; padding: 1px 8px; vertical-align: middle; }
+.run-link:hover { background: rgba(63,208,201,.15); }
+.pod .run-link { margin: 4px 0 0 6px; }
+.lb-archive { margin: 22px 0 8px; }
+.arch-title { font: 13px 'Bungee', Impact, sans-serif; letter-spacing: 1px; color: var(--muted); text-align: center; margin-bottom: 10px; }
+.arch-row { display: flex; align-items: center; gap: 12px; padding: 10px 14px; margin: 6px 0; border-radius: 12px; background: rgba(13,19,34,0.85); border: 1px solid var(--line, rgba(255,255,255,.12)); }
+.arch-date { font-weight: 700; min-width: 96px; }
+.arch-top { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.arch-n { color: var(--muted); font-size: 12px; margin-left: 8px; }

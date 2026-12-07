@@ -2,6 +2,7 @@
 // api/index.mjs runs it as a Vercel Function, server/dev.mjs runs it locally.
 import crypto from "node:crypto";
 import { verifySuiSignIn, normalizeAddress, suiClient } from "./sui.mjs";
+import { readChainBoard } from "./board.mjs";
 import { refereeFromSeed, signTicket } from "./ticket.mjs";
 import { walrus as makeWalrus, DEFAULT_AGGREGATOR, DEFAULT_PUBLISHER } from "./walrus.mjs";
 import Traits from "../public/js/traits.js";
@@ -172,7 +173,7 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
       const i = b.findIndex((e) => e.id === id);
       if (i >= 0 && b[i].points >= points) return undefined;   // not a new best: the board keeps the old entry
       if (i >= 0) b.splice(i, 1);
-      b.push({ id, name, pilot: r.p, points, meters, at: now() });
+      b.push({ id, name, pilot: r.p, points, meters, at: now(), run: runKey.slice(5), blobId: "" });
       b.sort((a, c) => c.points - a.points || a.at - c.at);
       return b.slice(0, 100);
     }, []);
@@ -220,12 +221,21 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
     const { ticket, sig } = signTicket(referee, { ...rec.fields, blobId });
     const sealed = { package: PACKAGE, arcade: ARCADE, network: NETWORK, ticket, sig, blobId, blobUrl: store_.url(blobId) };
     const saved = await mutate(store, key, (v) => (v.sealed ? undefined : { ...v, sealed }), rec);
+    // If this run is the pilot's best on the server's board, link its Walrus record there too
+    if (blobId && saved.sealed === sealed) {
+      await mutate(store, "board", (b) => {
+        const e = b.find((x) => x.run === run);
+        if (!e || e.blobId === blobId) return undefined;
+        e.blobId = blobId;
+        return b;
+      }, []);
+    }
     return saved.sealed || sealed;
   }
 
   async function leaderboard(req) {
     const b = (await store.read("board")).value || [];
-    const entry = (e, rank) => ({ rank, username: e.name, pilot: e.pilot, points: e.points, meters: e.meters, submittedAt: e.at });
+    const entry = (e, rank) => ({ rank, username: e.name, pilot: e.pilot, points: e.points, meters: e.meters, submittedAt: e.at, blobId: e.blobId || "" });
     const id = who(req);
     let me = null;
     if (id) {
@@ -233,6 +243,53 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
       me = i >= 0 ? entry(b[i], i + 1) : { rank: null, username: (await store.read(pilotKey(id))).value?.name || null };
     }
     return { entries: b.slice(0, BOARD_SIZE).map((e, k) => entry(e, k + 1)), me };
+  }
+
+  // ---- weekly leaderboard snapshots on Walrus ----
+  // Vercel Cron calls GET /api/snapshot every week (see vercel.json) with "Authorization: Bearer <CRON_SECRET>".
+  // The board (read from Sui when the contract is set up, else the server's board) is stored on Walrus as a
+  // referee-signed file, and listed by GET /api/snapshots. One snapshot per UTC day at most.
+  const SNAP_EPOCHS = Number(env.WALRUS_SNAPSHOT_EPOCHS || 50);
+  async function boardForSnapshot() {
+    if (ON_CHAIN) {
+      try {
+        const client = await getClient();
+        if (client) { const c = await readChainBoard(client, ARCADE); return { source: "sui", ...c }; }
+      } catch (e) { console.error("snapshot: chain read failed", e.message); }
+    }
+    const b = (await store.read("board")).value || [];
+    return { source: "server", entries: b.map((e, i) => ({ rank: i + 1, address: e.id, name: e.name, pilot: e.pilot, points: e.points, meters: e.meters, blobId: e.blobId || "" })) };
+  }
+  async function takeSnapshot(req) {
+    const want = env.CRON_SECRET;
+    if (!want || (req.headers.get("authorization") || "") !== "Bearer " + want) throw new HttpError(401, "Not allowed");
+    if (!store_.enabled) throw new HttpError(503, "Walrus is not configured");
+    const day = Quests.dayNumber(now());
+    const lock = "snapday/" + day, me = crypto.randomUUID();
+    // Claim today's snapshot; a failed attempt ("failed") can be retried, a running or finished one can't
+    if ((await mutate(store, lock, (v) => (v && v !== "failed" ? undefined : me), null)) !== me) return { status: "exists", day };
+    try {
+      const board = await boardForSnapshot();
+      const doc = { v: 1, game: "space-surf", kind: "leaderboard-snapshot", network: NETWORK, arcade: ARCADE || null,
+        takenAt: new Date(now()).toISOString(), day, ...board, referee: referee ? referee.publicHex : null };
+      const text = JSON.stringify(doc);
+      const sig = referee ? crypto.sign(null, Buffer.from(text), referee.privateKey).toString("hex") : null;
+      const blobId = await store_.store(Buffer.from(JSON.stringify({ snapshot: doc, sig })), { epochs: SNAP_EPOCHS });
+      const item = { day, takenAt: doc.takenAt, blobId, source: board.source, count: board.entries.length,
+        top: board.entries.slice(0, 3).map((e) => ({ name: e.name, points: e.points })) };
+      await mutate(store, "snapshots", (list) => [item, ...list.filter((x) => x.day !== day)].slice(0, 104), []);
+      await store.put(lock, "done");
+      return { status: "stored", ...item, url: store_.url(blobId) };
+    } catch (e) {
+      await store.put(lock, "failed").catch(() => {});   // let a retry run today
+      if (e instanceof HttpError) throw e;
+      console.error("snapshot", e);
+      throw new HttpError(502, "Couldn't store the snapshot on Walrus: " + e.message);
+    }
+  }
+  async function listSnapshots() {
+    const list = (await store.read("snapshots")).value || [];
+    return { snapshots: list.map((x) => ({ ...x, url: store_.url(x.blobId) })) };
   }
 
   // ---- router ----
@@ -248,6 +305,9 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
     "GET /api/quests": getQuests,
     "POST /api/quests/pin": pinBadge,
     "GET /api/leaderboard": leaderboard,
+    "GET /api/snapshot": takeSnapshot,
+    "POST /api/snapshot": takeSnapshot,
+    "GET /api/snapshots": listSnapshots,
   };
 
   async function handle(req) {
