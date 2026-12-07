@@ -55,7 +55,7 @@
         // Front: the NFT's own art. Side (home screen) and back (in flight): drawn from the Yeti's traits.
         const y = S.yetis.find(x => x.number === n), YA = root.SkimYetiArt;
         const front = Art.yetiCanvases(img).front;
-        views[id] = YA && y ? { front, side: YA.draw("side", y.traits || {}, n), back: YA.draw("back", y.traits || {}, n) } : { front, side: front, back: front };
+        views[id] = YA && y ? { front, side: YA.draw("threequarter", y.traits || {}, n), back: YA.draw("back", y.traits || {}, n) } : { front, side: front, back: front };
         resolve(views[id]);
       };
       img.onerror = () => { delete yetiLoads[n]; reject(new Error("Couldn't load Mystic Yeti #" + n)); };

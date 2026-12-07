@@ -166,9 +166,35 @@
     (HEAD[t["Head Gear"]] || { back() {} }).back(p, g);
   }
 
+  // Three-quarter back view (home screen): the rocket flies away up and to the left, so the Yeti is seen mostly
+  // from behind, turned a little: the back of the head, hat and jersey, with the cheek, snout and lips peeking
+  // out on the left, looking where the rocket goes.
+  const LIP = { Blue: "#4f9ad8", Pink: "#f08bb0", Purple: "#a57be0" };
+  function threeQuarter(g, p, t, num) {
+    const fur = furFill(t["Fur"]), pad = PADS[t["Face Pads"]] || PADS.Pink;
+    const lip = LIP[String(t["Mouth"] || "").split(" ")[0]] || LIP.Pink;
+    g.save(); g.translate(10, 0);
+    p.shape(fur, () => { g.moveTo(30, 256); g.quadraticCurveTo(34, 206, 80, 192); g.lineTo(176, 192); g.quadraticCurveTo(222, 206, 226, 256); });
+    (OUTFIT[t["Accessories"]] || { back() {} }).back(p, g, num);
+    g.restore();
+    // the face, turned away: cheek, snout and the edge of the lips, mostly hidden behind the fur
+    p.shape(SKIN, () => { g.ellipse(80, 128, 36, 48, 0.15, 0, Math.PI * 2); });
+    p.shape(lip, () => { g.ellipse(58, 162, 20, 13, -0.2, 0, Math.PI * 2); }, 5);
+    p.shape(pad, () => { g.ellipse(48, 124, 14, 12, -0.2, 0, Math.PI * 2); }, 5);
+    g.fillStyle = INK; g.beginPath(); g.ellipse(42, 126, 3, 4.5, 0, 0, Math.PI * 2); g.fill();
+    p.line([56, 98, 70, 90, 84, 96], 4);   // the brow lid edge
+    // the far ear, then the back of the head
+    p.shape("#ffd2e8", () => { g.ellipse(222, 118, 18, 24, 0.35, 0, Math.PI * 2); }, 5);
+    p.shape(fur, () => shag(g, 146, 116, 76, 78, 36, 0, Math.PI * 2, 0.22));
+    p.line([120, 140, 130, 160, 124, 176], 4); p.line([170, 140, 160, 160, 166, 176], 4); p.line([146, 130, 148, 154, 144, 174], 4);
+    g.save(); g.translate(18, 2); g.rotate(-0.06);
+    (HEAD[t["Head Gear"]] || { back() {} }).back(p, g);
+    g.restore();
+  }
+
   function draw(view, traits, number) {
     const c = newCanvas(), g = c.getContext("2d"), p = pen(g);
-    (view === "back" ? back : side)(g, p, traits || {}, number);
+    (view === "back" ? back : view === "threequarter" ? threeQuarter : side)(g, p, traits || {}, number);
     return c;
   }
 
