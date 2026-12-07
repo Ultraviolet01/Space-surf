@@ -9,6 +9,7 @@
  */
 (function (root) {
   const SIZE = 256, INK = "#151515", OUT = 6;
+  let ink = INK;   // the outline colour: black, except for glowing one-of-ones (neon, hologram, gold outline...)
 
   function newCanvas() { const c = document.createElement("canvas"); c.width = c.height = SIZE; return c; }
 
@@ -21,9 +22,9 @@
         g.beginPath(); path(); g.closePath();
         if (typeof fill === "function") { g.save(); g.clip(); fill(g); g.restore(); g.beginPath(); path(); g.closePath(); }
         else { g.fillStyle = fill; g.fill(); }
-        g.lineWidth = width; g.strokeStyle = INK; g.stroke();
+        g.lineWidth = width; g.strokeStyle = ink; g.stroke();
       },
-      line(pts, width = 4, col = INK) {
+      line(pts, width = 4, col = ink) {
         g.beginPath(); g.moveTo(pts[0], pts[1]);
         for (let i = 2; i < pts.length; i += 4) g.quadraticCurveTo(pts[i], pts[i + 1], pts[i + 2], pts[i + 3]);
         g.lineWidth = width; g.strokeStyle = col; g.stroke();
@@ -376,19 +377,239 @@
     if (/Ice Breath/.test(mouth)) { g.save(); g.globalAlpha = 0.8; p.shape("#dff6ff", () => { g.arc(30, 168, 12, 0, Math.PI * 2); g.moveTo(14, 160); g.arc(12, 160, 9, 0, Math.PI * 2); g.moveTo(6, 176); g.arc(4, 176, 7, 0, Math.PI * 2); }, 3); g.restore(); }
   }
 
+  // ---------- One-of-ones ----------
+  // The 54 one-of-one Mystic Yetis have no Fur, Head Gear or outfit traits, just a name ("Mystic Yeti" trait).
+  // Each gets its own drawing here, in back coordinates: fur, pads, and parts drawn behind the body (under),
+  // on the body (outfit), on the head (head), or instead of the head (helmet: helmets, masks and TV heads).
+  const pat = (base, fn) => (g) => { g.fillStyle = base; g.fillRect(0, 0, SIZE, SIZE); fn(g); };
+  const rng = (seed) => { let s = seed; return () => ((s = (s * 9301 + 49297) % 233280) / 233280); };
+  const fur1 = (paint, muzzle) => ({ paint, muzzle });
+  const facets = (cols, size = 34, seed = 5) => (g) => { const r = rng(seed);   // triangles of flat colour (origami, ice, diamond)
+    for (let y = -size; y < SIZE + size; y += size) for (let x = -size; x < SIZE + size; x += size) for (let k = 0; k < 2; k++) {
+      g.fillStyle = cols[Math.floor(r() * cols.length)]; g.beginPath(); g.moveTo(x, y);
+      if (k) { g.lineTo(x + size, y); g.lineTo(x + size, y + size); } else { g.lineTo(x, y + size); g.lineTo(x + size, y + size); } g.fill(); } };
+  const blocks = (base, line) => pat(base, (g) => { g.strokeStyle = line; g.lineWidth = 3;   // stone blocks
+    for (let y = 0; y < SIZE; y += 22) for (let x = (y / 22) % 2 ? -14 : 0; x < SIZE; x += 30) { g.strokeRect(x + 2, y + 2, 26, 18); } });
+  const stars = (base, n = 70, seed = 3) => pat(base, (g) => { const r = rng(seed);
+    for (let i = 0; i < n; i++) { g.fillStyle = i % 5 ? "rgba(255,255,255,0.85)" : "#ff9cf2"; g.beginPath(); g.arc(r() * SIZE, r() * SIZE, 0.8 + r() * 2, 0, Math.PI * 2); g.fill(); } });
+  const cracks = (base, col) => pat(base, (g) => { const r = rng(9); g.strokeStyle = col; g.lineWidth = 3; g.lineJoin = "round";
+    for (let i = 0; i < 22; i++) { let x = r() * SIZE, y = r() * SIZE; g.beginPath(); g.moveTo(x, y); for (let k = 0; k < 4; k++) { x += r() * 30 - 15; y += r() * 30 - 15; g.lineTo(x, y); } g.stroke(); } });
+  const veins = (base, col) => pat(base, (g) => { const r = rng(4); g.strokeStyle = col; g.lineWidth = 1.6;
+    for (let i = 0; i < 14; i++) { let x = r() * SIZE, y = r() * SIZE; g.beginPath(); g.moveTo(x, y); for (let k = 0; k < 6; k++) { x += r() * 40 - 10; y += r() * 26 - 13; g.lineTo(x, y); } g.stroke(); } });
+  const code = pat("#0b140d", (g) => { const r = rng(8); g.font = "bold 11px monospace";   // falling green code
+    for (let x = 4; x < SIZE; x += 12) for (let y = (x * 7) % 20; y < SIZE; y += 13) { g.fillStyle = r() > 0.75 ? "#c8ffcf" : "#29c94a"; g.fillText("01アイウエカキ"[Math.floor(r() * 9)] || "1", x, y); } });
+  const bandage = pat("#c8ae78", (g) => { g.strokeStyle = "#8b7146"; g.lineWidth = 2.5;
+    for (let y = -40; y < SIZE + 40; y += 11) { g.beginPath(); g.moveTo(0, y); g.lineTo(SIZE, y + 26 * Math.sin(y)); g.stroke(); } });
+  const sprinkles = (base) => pat(base, (g) => { const r = rng(6), cs = ["#ff5d8f", "#ffd34a", "#5ad2ff", "#8be36a", "#ffffff"];
+    for (let i = 0; i < 90; i++) { g.strokeStyle = cs[i % 5]; g.lineWidth = 3; const x = r() * SIZE, y = r() * SIZE, a = r() * 3; g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * 6, y + Math.sin(a) * 6); g.stroke(); } });
+  const tiles = pat("#8a5ad8", (g) => { const r = rng(2), cs = ["#b88cff", "#6a3ec0", "#e3d2ff", "#9a6ef0", "#5ad2ff"];   // disco mirror tiles
+    for (let y = 0; y < SIZE; y += 12) for (let x = 0; x < SIZE; x += 12) { g.fillStyle = cs[Math.floor(r() * 5)]; g.fillRect(x + 1, y + 1, 10, 10); } });
+  const spines = (base) => pat(base, (g) => { const r = rng(7); g.fillStyle = "#2e6a2a"; for (let i = 0; i < 160; i++) { g.beginPath(); g.arc(r() * SIZE, r() * SIZE, 2.4, 0, Math.PI * 2); g.fill(); }
+    g.strokeStyle = "#f4f0c8"; g.lineWidth = 1.2; for (let i = 0; i < 90; i++) { const x = r() * SIZE, y = r() * SIZE; g.beginPath(); g.moveTo(x - 3, y - 3); g.lineTo(x + 3, y + 3); g.moveTo(x + 3, y - 3); g.lineTo(x - 3, y + 3); g.stroke(); } });
+  const grad = (stops, x1 = 0, y1 = 0, x2 = SIZE, y2 = SIZE) => (g) => { const gr = g.createLinearGradient(x1, y1, x2, y2); stops.forEach((c, i) => gr.addColorStop(i / (stops.length - 1), c)); g.fillStyle = gr; g.fillRect(0, 0, SIZE, SIZE); };
+  const flames = (g) => { grad(["#ffe36a", "#ff9a1e", "#e8411a"], 0, 40, 0, 256)(g); streaks(g, "rgba(255,250,200,0.8)", 26, 5); };
+  const water = (g) => { grad(["#8fe0ff", "#3a9cf0", "#1d5fc8"], 0, 0, 0, 256)(g); streaks(g, "rgba(255,255,255,0.75)", 30, 2); };
+  const camoBlue = pattern("#5f8fd0", (g) => { [["#2f5584", 16], ["#a9c8f0", 12], ["#1e3a64", 9]].forEach(([c, r], k) => { g.fillStyle = c;
+    for (let i = 0; i < 40; i++) { g.beginPath(); g.arc((i * 47 + k * 19) % SIZE, (i * 31 + k * 13) % SIZE, r * 0.6, 0, Math.PI * 2); g.fill(); } }); });
+
+  // parts shared by several one-of-ones
+  const robe = (p, g, fill, w = 0) => shirt(p, g, fill, w);
+  function hood(p, g, fill) {   // a hood over the whole head, falling onto the shoulders
+    p.shape(fill, () => { g.moveTo(34, 206); g.quadraticCurveTo(22, 116, 56, 60); g.quadraticCurveTo(128, 2, 200, 60); g.quadraticCurveTo(234, 116, 222, 206); g.quadraticCurveTo(128, 222, 34, 206); });
+    p.line([128, 30, 124, 110, 128, 196], 3);
+  }
+  function horns(p, g, col, big = 1) {
+    p.shape(col, () => { g.moveTo(82, 62); g.quadraticCurveTo(62 - 10 * big, 40, 70 - 8 * big, 6 + 14 * (1 - big)); g.quadraticCurveTo(84, 30, 100, 50); });
+    p.shape(col, () => { g.moveTo(174, 62); g.quadraticCurveTo(194 + 10 * big, 40, 186 + 8 * big, 6 + 14 * (1 - big)); g.quadraticCurveTo(172, 30, 156, 50); });
+  }
+  function wings(p, g, fill) {   // feathered wings behind the shoulders
+    for (const s of [-1, 1]) p.shape(fill, () => { const x = (v) => 128 + s * v;
+      g.moveTo(x(70), 208); g.quadraticCurveTo(x(110), 120, x(126), 96); g.quadraticCurveTo(x(122), 130, x(128), 150); g.quadraticCurveTo(x(114), 156, x(124), 176);
+      g.quadraticCurveTo(x(108), 182, x(118), 202); g.quadraticCurveTo(x(100), 206, x(104), 226); g.quadraticCurveTo(x(90), 222, x(84), 236); });
+  }
+  function saber(p, g, col) {   // a lightsaber held to the right
+    g.save(); g.shadowColor = col; g.shadowBlur = 16; p.shape("#ffffff", () => { g.moveTo(226, 216); g.lineTo(250, 60); g.lineTo(256, 62); g.lineTo(234, 218); }, 3);
+    g.restore(); p.shape("#9aa0aa", () => { g.moveTo(222, 214); g.lineTo(238, 216); g.lineTo(234, 252); g.lineTo(218, 250); }, 4);
+    g.save(); g.globalAlpha = 0.55; g.strokeStyle = col; g.lineWidth = 12; g.beginPath(); g.moveTo(230, 210); g.lineTo(252, 64); g.stroke(); g.restore();
+  }
+  function cape(p, g, fill) { p.shape(fill, () => { g.moveTo(66, 194); g.quadraticCurveTo(128, 206, 190, 194); g.quadraticCurveTo(224, 220, 238, 256); g.lineTo(18, 256); g.quadraticCurveTo(32, 220, 66, 194); }); }
+  function spiky(p, g, fill, tips) {   // spiky hair over the top of the head; tips: [x,y] points
+    p.shape(fill, () => { g.moveTo(46, 120); tips.forEach(([x, y], i) => { const a = 46 + (i + 1) * (164 / (tips.length + 1)); g.lineTo(x, y); g.lineTo(a + 8, 70 + (i % 2) * 8); }); g.lineTo(210, 120); g.quadraticCurveTo(128, 100, 46, 120); });
+  }
+  const spikeTips = [[30, 70], [50, 22], [86, 0], [128, -6], [170, 0], [206, 22], [228, 70]];
+  function cap(p, g, fill, logo) {   // a cap worn backwards: the peak sticks out at the back
+    p.shape(fill, () => { g.moveTo(52, 92); g.quadraticCurveTo(52, 32, 128, 30); g.quadraticCurveTo(204, 32, 204, 92); g.quadraticCurveTo(128, 80, 52, 92); });
+    p.shape(fill, () => { g.moveTo(84, 90); g.quadraticCurveTo(128, 80, 172, 90); g.quadraticCurveTo(170, 116, 128, 118); g.quadraticCurveTo(86, 116, 84, 90); });
+    if (logo) p.shape(logo, () => { g.ellipse(128, 66, 16, 10, 0, 0, Math.PI * 2); }, 3);
+  }
+  const sash = (p, g, col) => p.shape(col, () => { g.moveTo(60, 214); g.lineTo(80, 200); g.lineTo(200, 256); g.lineTo(170, 256); });
+  const spine = (p, g, col) => { for (let y = 196; y < 256; y += 12) p.shape(col, () => { g.ellipse(128, y, 9, 5, 0, 0, Math.PI * 2); }, 3);
+    for (let y = 206; y < 256; y += 16) { p.line([120, y, 96, y - 6, 70, y + 4], 4, col); p.line([136, y, 160, y - 6, 186, y + 4], 4, col); } };
+
+  const ONE = {
+    "Sculpted Yeti": { fur: fur1(blocks("#9a9aa0", "#5a5a60"), "#8a8a90"), pad: "#b6b6bc" },
+    "Mariner Yeti": { fur: fur1(plain("#8fd4e6", "#4a9cb8", "rgba(255,255,255,0.5)"), "#6fc0d8"), pad: "#7fd0e4",
+      under(p, g) { for (const [x, s] of [[30, 1], [226, -1]]) p.shape("#d850b8", () => { g.moveTo(x, 256); g.quadraticCurveTo(x - 30 * s, 190, x + 6 * s, 150); g.quadraticCurveTo(x + 30 * s, 130, x + 18 * s, 170);
+        g.quadraticCurveTo(x - 4 * s, 196, x + 22 * s, 256); }); },
+      helmet(p, g) { p.shape("#e0a030", () => { g.ellipse(128, 110, 92, 90, 0, 0, Math.PI * 2); });
+        p.shape("#c4841e", () => { g.moveTo(44, 172); g.quadraticCurveTo(128, 200, 212, 172); g.lineTo(206, 196); g.quadraticCurveTo(128, 222, 50, 196); });
+        for (const [x, y] of [[66, 70], [190, 70], [128, 26], [52, 120], [204, 120]]) p.shape("#f4c860", () => { g.arc(x, y, 7, 0, Math.PI * 2); }, 3);
+        p.line([62, 150, 128, 168, 194, 150], 4); } },
+    "Zombie Yeti": { fur: fur1((g) => { plain("#93d9b4", "#4f9a74", "rgba(255,255,255,0.45)")(g); g.fillStyle = "#6a9a5a"; [[70, 210], [170, 150], [110, 80]].forEach(([x, y]) => { g.fillRect(x, y, 22, 14); }); }, "#7fc8a2"), pad: "#a8e4c0",
+      outfit(p, g) { shirt(p, g, "#5d6a74"); p.line([70, 236, 84, 226, 98, 240], 3); chain(p, g, "#f4c232", 6); },
+      head(p, g) { p.shape("#3a3d44", () => { g.moveTo(54, 84); g.quadraticCurveTo(56, 34, 128, 30); g.quadraticCurveTo(200, 34, 202, 84); g.quadraticCurveTo(128, 74, 54, 84); });
+        for (let x = 66; x < 196; x += 22) p.shape("#d8dce4", () => { g.moveTo(x, 54); g.lineTo(x + 7, 32); g.lineTo(x + 14, 54); }, 3); } },
+    "Evan Yeti": { fur: fur1(plain("#f2a332", "#b8681a", "rgba(255,240,170,0.7)"), "#e8902a"), pad: "#f4c27a",
+      under(p, g) { g.save(); g.globalAlpha = 0.85; p.shape(flames, () => { shag(g, 128, 150, 120, 110, 18, Math.PI, Math.PI * 2, 0.35); }, 0); g.restore(); },
+      outfit(p, g) { shirt(p, g, "#fff8e6"); collar(p, g, "#f6eacc"); }, head(p, g) { horns(p, g, "#f6d36a", 0.6); } },
+    "George Yeti": { fur: fur1(plain("#9eeedd", "#4eb8a2", "rgba(255,255,255,0.6)"), "#7fdcc8"), pad: "#a9f0e0",
+      outfit(p, g) { shirt(p, g, "#f6f6f4", 4); p.line([92, 204, 128, 212, 164, 204], 3); },
+      head(p, g) { p.shape("#a98de8", () => { g.moveTo(52, 90); g.quadraticCurveTo(50, 26, 128, 22); g.quadraticCurveTo(206, 26, 204, 90); g.quadraticCurveTo(128, 78, 52, 90); });
+        p.shape("#8a6ad0", () => { g.moveTo(50, 80); g.quadraticCurveTo(128, 70, 206, 80); g.lineTo(206, 96); g.quadraticCurveTo(128, 86, 50, 96); });
+        p.shape("#f4f4f8", () => { g.arc(128, 18, 14, 0, Math.PI * 2); }); } },
+    "Bubble Yeti": { fur: fur1(grad(["rgba(120,255,230,0.55)", "rgba(40,170,200,0.6)"]), "rgba(140,250,230,0.7)"), pad: "#9ff4e8", ink: "#f2ffff", glow: "#6affe6" },
+    "Origami Yeti": { fur: fur1(facets(["#ffffff", "#eef1f7", "#d6deec", "#c4cfe2"]), "#4d7fc0"), pad: "#5d8fd0" },
+    "Batman Yeti": { fur: fur1(plain("#5c5d66", "#33343a", "rgba(255,255,255,0.3)"), "#808088"), pad: "#9a9aa2",
+      outfit(p, g) { cape(p, g, "#2a2b33"); },
+      head(p, g) { p.shape("#3a3b44", () => { g.moveTo(46, 150); g.quadraticCurveTo(30, 60, 64, 44); g.lineTo(70, -4); g.lineTo(96, 36); g.quadraticCurveTo(128, 28, 160, 36); g.lineTo(186, -4); g.lineTo(192, 44);
+        g.quadraticCurveTo(226, 60, 210, 150); g.quadraticCurveTo(128, 170, 46, 150); }); } },
+    "Jedi Yeti": { fur: FUR["White"], pad: "#4f8fd8", outfit(p, g) { robe(p, g, "#8a5a34"); p.shape("#e9dcc0", () => { g.moveTo(84, 200); g.quadraticCurveTo(128, 222, 172, 200); g.lineTo(164, 194); g.quadraticCurveTo(128, 210, 92, 194); }, 4); },
+      over(p, g) { saber(p, g, "#5aff6a"); } },
+    "Volcanic Yeti": { fur: fur1(cracks("#26262c", "#ff4a1e"), "#3a3a42"), pad: "#4a4a52", glow: "#ff5a2a", head(p, g) { horns(p, g, "#2a2a30", 0.6); } },
+    "Sam Yeti": { fur: fur1(plain("#4f4470", "#2c2444", "rgba(200,180,255,0.4)"), "#6a5a92"), pad: "#7ab8e8",
+      outfit(p, g) { shirt(p, g, tieDye); }, head(p, g) { p.shape("#3a3256", () => { g.arc(128, 34, 20, 0, Math.PI * 2); }); horns(p, g, "#e6e0f0", 0.4); } },
+    "Sweet Treat Yeti": { fur: fur1(sprinkles("#d6c2f2"), "#ffb0c8"), pad: "#ff9cc0",
+      outfit(p, g) { p.shape(pat("#e8b066", (g2) => { g2.strokeStyle = "#b47a32"; g2.lineWidth = 3; for (let i = -200; i < 260; i += 16) { g2.beginPath(); g2.moveTo(i, 190); g2.lineTo(i + 80, 256); g2.moveTo(i + 80, 190); g2.lineTo(i, 256); g2.stroke(); } }),
+        () => { g.moveTo(40, 256); g.lineTo(56, 200); g.quadraticCurveTo(128, 214, 200, 200); g.lineTo(216, 256); }); },
+      head(p, g) { p.shape(sprinkles("#ff9cc8"), () => { g.moveTo(54, 80); g.quadraticCurveTo(60, 24, 128, 22); g.quadraticCurveTo(196, 24, 202, 80); g.quadraticCurveTo(190, 100, 176, 84); g.quadraticCurveTo(160, 108, 144, 86);
+        g.quadraticCurveTo(128, 110, 112, 86); g.quadraticCurveTo(96, 108, 80, 84); g.quadraticCurveTo(66, 100, 54, 80); }); } },
+    "Tibetan Sherpa Yeti": { fur: FUR["White"], pad: "#c8968a",
+      outfit(p, g) { shirt(p, g, pattern("#f4f2ec", (g2) => { g2.strokeStyle = "#c8323c"; g2.lineWidth = 4; g2.beginPath(); for (let x = 0; x < SIZE; x += 16) { g2.lineTo(x, 230); g2.lineTo(x + 8, 240); } g2.stroke(); }));
+        p.shape("#e9e2d2", () => { g.ellipse(128, 202, 64, 14, 0, 0, Math.PI * 2); }); },
+      head(p, g) { p.shape("#7a4e2e", () => { g.moveTo(56, 86); g.quadraticCurveTo(56, 24, 128, 20); g.quadraticCurveTo(200, 24, 200, 86); g.quadraticCurveTo(128, 76, 56, 86); });
+        p.shape(plain("#f2e6cc", "#cbb48a", "rgba(255,255,255,0.6)"), () => { g.moveTo(40, 80); g.quadraticCurveTo(128, 66, 216, 80); g.lineTo(220, 150); g.lineTo(196, 146); g.lineTo(194, 100); g.quadraticCurveTo(128, 92, 62, 100); g.lineTo(60, 146); g.lineTo(36, 150); }); } },
+    "Gigabrain Yeti": { pad: "#4f8fd8", outfit(p, g) { OUTFIT["Lab Coat"].back(p, g); },
+      head(p, g) { p.shape(plain("#f4f6fa", "#c0cce0", "rgba(255,255,255,0.7)"), () => { shag(g, 128, 76, 90, 74, 14, Math.PI * 0.85, Math.PI * 2.15, 0.28); }); p.line([90, 40, 110, 60, 96, 80], 3); p.line([150, 30, 140, 56, 160, 76], 3); } },
+    "Koto Yeti": { fur: fur1(pat("#f6f6f8", (g) => { g.strokeStyle = "#2a2a30"; g.lineWidth = 1.2; const r = rng(3); for (let i = 0; i < 60; i++) { const x = r() * SIZE, y = r() * SIZE; g.beginPath(); g.moveTo(x, y); g.lineTo(x + 14, y + r() * 8 - 4); g.stroke(); } }), "#5a8fd0"), pad: "#6a9ad8",
+      outfit(p, g) { p.shape(pat("#e4e6ea", (g2) => { g2.strokeStyle = "#3a3d44"; g2.lineWidth = 1.5; for (let y = 196; y < 256; y += 8) { g2.beginPath(); g2.moveTo(40, y); g2.lineTo(216, y); g2.stroke(); } for (let x = 50; x < 216; x += 14) { g2.beginPath(); g2.moveTo(x, 196); g2.lineTo(x, 256); g2.stroke(); } }),
+        () => { g.moveTo(128, 196); g.lineTo(200, 200); g.quadraticCurveTo(220, 220, 222, 256); g.lineTo(128, 256); }); } },
+    "Sith Yeti": { pad: "#d8323c", fur: fur1(plain("#f4f4f6", "#c6cad4", "rgba(255,255,255,0.5)"), "#e04848"),
+      outfit(p, g) { robe(p, g, "#26262c"); }, helmet(p, g) { hood(p, g, "#2c2c32"); }, over(p, g) { saber(p, g, "#ff3030"); } },
+    "Nightcrawler Yeti": { fur: fur1(plain("#1f2236", "#0c0e1a", "rgba(120,140,220,0.4)"), "#2c3050"), pad: "#34385a",
+      under(p, g) { cape(p, g, "#161827"); }, head(p, g) { horns(p, g, "#4f8fe8", 0.7); } },
+    "Kostas Yeti": { fur: fur1(plain("#f6f2ec", "#d0c4b4", "rgba(255,255,255,0.6)"), "#e8d8c4"), pad: "#7fd0e0",
+      outfit(p, g) { shirt(p, g, "#f2f3f6"); collar(p, g, "#2a2b33"); p.line([128, 214, 128, 236, 128, 256], 3); },
+      head(p, g) { p.shape("rgba(190,240,220,0.6)", () => { g.ellipse(128, 70, 74, 50, 0, 0, Math.PI * 2); }, 5);
+        p.shape(pat("#f08ab0", (g2) => { g2.strokeStyle = "#b8507a"; g2.lineWidth = 2.5; for (let i = 0; i < 9; i++) { g2.beginPath(); g2.arc(80 + i * 12, 60 + (i % 3) * 10, 10, 0, Math.PI); g2.stroke(); } }),
+          () => { g.ellipse(128, 72, 58, 36, 0, 0, Math.PI * 2); }, 4);
+        p.shape("#3a3b44", () => { g.moveTo(54, 96); g.quadraticCurveTo(128, 120, 202, 96); g.lineTo(202, 108); g.quadraticCurveTo(128, 132, 54, 108); }, 4); } },
+    "Diamond Yeti": { fur: fur1(facets(["#dff8ff", "#b6ecff", "#8fd8f8", "#f4fdff"], 26, 8), "#a8e6fa"), pad: "#c8f2ff", ink: "#3a7fa8" },
+    "Hologram Yeti": { fur: fur1(grad(["#ff5ad8", "#5af0ff", "#ffe35a", "#b45aff"]), "#8ae8ff"), pad: "#ff9af0", ink: "#1a1040", glow: "#ff6ae8" },
+    "BL Yeti": { fur: FUR["White"], pad: "#5ad8e8", outfit(p, g) { shirt(p, g, "#2a2b33"); },
+      helmet(p, g) { p.line([96, 40, 80, 14, 60, -4], 4); p.line([160, 40, 176, 14, 196, -4], 4);
+        p.shape("#9aa0b4", () => { g.moveTo(40, 40); g.lineTo(216, 40); g.lineTo(212, 186); g.lineTo(44, 186); });
+        p.shape("#7a8096", () => { g.rect(70, 70, 116, 90); }, 4); for (let y = 80; y < 160; y += 14) p.line([80, y, 128, y, 176, y], 3, "#5a6074");
+        for (const [x, c] of [[160, "#e85a5a"], [70, "#5adc78"]]) p.shape(c, () => { g.moveTo(x, 186); g.quadraticCurveTo(x + 10, 220, x - 20, 240); }, 4); } },
+    "Chimera Yeti": { fur: FUR["White"], pad: "#4f6fd8", under(p, g) { wings(p, g, plain("#f4f6fb", "#c8d2e6", "rgba(255,255,255,0.6)")); }, head(p, g) { horns(p, g, "#5a8fe8", 1); } },
+    "Neon Yeti": { fur: fur1("#0e1a0e", "#122a12"), pad: "#1a3a1a", ink: "#9aff4a", glow: "#7aff2a" },
+    "Slime Yeti": { fur: fur1(grad(["#9aff8a", "#38d85a", "#1c9a3a"], 0, 0, 0, 256), "#5ae07a"), pad: "#8af89a", ink: "#0e4a1e", glow: "#5aff7a",
+      over(p, g) { for (const x of [70, 108, 150, 190]) p.shape("#5ae07a", () => { g.moveTo(x - 8, 180); g.quadraticCurveTo(x - 6, 214, x, 220); g.quadraticCurveTo(x + 6, 214, x + 8, 180); }, 4); } },
+    "Angel Yeti": { fur: FUR["White"], pad: "#6a8fb8", under(p, g) { wings(p, g, plain("#ffffff", "#d0d8e8", "rgba(255,255,255,0.6)")); },
+      outfit(p, g) { robe(p, g, "#f6f6fa"); sash(p, g, "#e8b43a"); }, head(p, g) { HEAD["Halo"].back(p, g); } },
+    "Galaxy Yeti": { fur: fur1(stars("#2a1050"), "#4a2088"), pad: "#7a3ad8", ink: "#f0d8ff", glow: "#c86aff" },
+    "Goku Yeti": { fur: fur1(plain("#9a5a32", "#5e3218", "rgba(255,200,150,0.4)"), "#b46e40"), pad: "#d8956a",
+      outfit(p, g) { shirt(p, g, "#f07a1e"); collar(p, g, "#2c4fb8"); p.shape("#2c4fb8", () => { g.rect(40, 236, 176, 12); }, 4); },
+      head(p, g) { spiky(p, g, "#1a1a1e", spikeTips); } },
+    "X Ray Yeti": { fur: fur1(grad(["#123a6a", "#0a1e3e"]), "#1a4a80"), pad: "#2a5a98", ink: "#bfe8ff", glow: "#7ad0ff",
+      outfit(p, g) { spine(p, g, "#e8f6ff"); } },
+    "Chinese Yeti": { fur: FUR["White"], pad: "#e8484a",
+      outfit(p, g) { shirt(p, g, pattern("#d8282c", (g2) => { g2.fillStyle = "#f4c232"; for (let x = 10; x < SIZE; x += 30) { g2.beginPath(); g2.arc(x, 236, 6, 0, Math.PI * 2); g2.fill(); } })); },
+      helmet(p, g) { p.shape("#d8282c", () => { g.ellipse(128, 104, 92, 84, 0, 0, Math.PI * 2); });
+        p.shape(plain("#f6f6f8", "#c6d2e6", "rgba(255,255,255,0.6)"), () => { shag(g, 128, 168, 96, 30, 20, 0, Math.PI, 0.3); });
+        p.shape("#f4c232", () => { g.moveTo(60, 60); g.quadraticCurveTo(128, 0, 196, 60); g.quadraticCurveTo(128, 34, 60, 60); });
+        for (const x of [78, 128, 178]) p.shape("#2c8a5a", () => { g.arc(x, 110, 9, 0, Math.PI * 2); }, 3); } },
+    "Queen Yeti": { fur: FUR["White"], pad: "#e85a6a", outfit(p, g) { shirt(p, g, "#c8202c"); p.shape(spots("#f6f6f8", "#151515", 3, 30), () => { g.ellipse(128, 204, 70, 16, 0, 0, Math.PI * 2); }); },
+      head(p, g) { (HEAD["Crown"] || { back() {} }).back(p, g); } },
+    "Samurai Yeti": { fur: FUR["White"], pad: "#8aa0c0", outfit(p, g) { shirt(p, g, "#26262e"); collar(p, g, "#e8e6e0"); p.shape("#3a2a1a", () => { g.moveTo(60, 250); g.lineTo(196, 186); g.lineTo(204, 194); g.lineTo(68, 258); }, 4); },
+      head(p, g) { p.shape(pat("#c8a464", (g2) => { g2.strokeStyle = "#8a6a34"; g2.lineWidth = 2; for (let a = 0; a < 18; a++) { g2.beginPath(); g2.moveTo(128, 4); g2.lineTo(128 + Math.cos(a / 18 * Math.PI) * 160, 4 + Math.sin(a / 18 * Math.PI) * 100); g2.stroke(); } }),
+        () => { g.moveTo(128, 0); g.lineTo(240, 74); g.quadraticCurveTo(128, 96, 16, 74); }); } },
+    "Phantom Yeti": { fur: fur1(grad(["rgba(220,200,255,0.9)", "rgba(170,140,240,0.75)"], 0, 0, 0, 256), "#b49af0"), pad: "#8a6ad8", ink: "#6a4ab8", glow: "#c8a8ff" },
+    "Soldier Yeti": { fur: FUR["White"], pad: "#4f8fd8", outfit(p, g) { shirt(p, g, camoBlue); p.shape("#26303e", () => { g.rect(64, 200, 128, 56); }, 5); for (const x of [80, 112, 144]) p.shape("#3a4658", () => { g.rect(x, 214, 26, 22); }, 3); },
+      head(p, g) { p.shape(camoBlue, () => { g.moveTo(44, 92); g.quadraticCurveTo(44, 20, 128, 16); g.quadraticCurveTo(212, 20, 212, 92); g.quadraticCurveTo(128, 80, 44, 92); }); } },
+    "Cactus Yeti": { fur: fur1(spines("#5a9a3a"), "#6aaa4a"), pad: "#7aba5a",
+      head(p, g) { for (const [x, y] of [[92, 40], [168, 46]]) { for (let k = 0; k < 5; k++) p.shape("#ff8ab8", () => { g.ellipse(x + Math.cos(k * 1.26) * 8, y + Math.sin(k * 1.26) * 8, 7, 5, k * 1.26, 0, Math.PI * 2); }, 3); p.shape("#ffd34a", () => { g.arc(x, y, 4, 0, Math.PI * 2); }, 2); } } },
+    "Green Painter Yeti": { fur: fur1(plain("#4ad46a", "#1f8a3a", "rgba(220,255,220,0.6)"), "#5ae07a"), pad: "#8af0a0",
+      outfit(p, g) { shirt(p, g, pattern("#f4f6f4", (g2) => { g2.fillStyle = "#3ad45a"; [[80, 230], [150, 244], [180, 214], [110, 250]].forEach(([x, y]) => { g2.beginPath(); g2.arc(x, y, 7, 0, Math.PI * 2); g2.fill(); }); }));
+        p.line([92, 200, 92, 228, 96, 256], 6, "#e4e6ea"); p.line([164, 200, 164, 228, 160, 256], 6, "#e4e6ea"); },
+      head(p, g) { cap(p, g, "#f4f6f4", "#3ad45a"); }, over(p, g) { p.shape("#3ad45a", () => { g.rect(214, 150, 40, 22); }, 4); p.line([234, 172, 234, 200, 230, 246], 5); } },
+    "Disco Yeti": { fur: fur1(tiles, "#b88cff"), pad: "#ff8ad8", glow: "#e0c0ff",
+      head(p, g) { p.shape(tiles, () => { shag(g, 128, 80, 94, 70, 22, Math.PI * 0.9, Math.PI * 2.1, 0.12); }); } },
+    "Mummy Yeti": { fur: fur1(bandage, "#b89a62"), pad: "#d8c090" },
+    "Designer Yeti": { fur: fur1(plain("#8a8c94", "#56585e", "rgba(255,255,255,0.4)"), "#a0a2aa"), pad: "#b8bac2",
+      outfit(p, g) { shirt(p, g, pattern("#1c1c20", (g2) => { g2.strokeStyle = "#e8c45a"; g2.lineWidth = 2; for (const [x, y] of [[80, 226], [176, 232], [128, 246]]) { g2.beginPath(); g2.arc(x, y, 9, 0, Math.PI * 2); g2.moveTo(x - 6, y); g2.lineTo(x + 6, y); g2.stroke(); } })); collar(p, g, "#1c1c20"); },
+      head(p, g) { cap(p, g, "#1c1c20", "#f4f4f4"); } },
+    "President Yeti": { fur: fur1(plain("#e8963a", "#a8601e", "rgba(255,220,160,0.6)"), "#d88a3a"), pad: "#f0b070",
+      outfit(p, g) { shirt(p, g, "#23264f"); collar(p, g, "#f4f4f4"); p.line([128, 216, 128, 236, 128, 256], 3); },
+      head(p, g) { p.shape(plain("#f8d24a", "#d8a02a", "rgba(255,255,220,0.7)"), () => { g.moveTo(40, 100); g.quadraticCurveTo(30, 30, 128, 22); g.quadraticCurveTo(230, 24, 226, 90); g.quadraticCurveTo(200, 70, 160, 80); g.quadraticCurveTo(110, 60, 40, 100); }); } },
+    "Zeues Yeti": { fur: fur1(plain("#fff4d8", "#e8c47a", "rgba(255,255,255,0.7)"), "#f6dca0"), pad: "#f4d27a", glow: "#ffe08a",
+      outfit(p, g) { for (const s of [-1, 1]) p.shape(pattern("#f4c232", (g2) => { streaks(g2, "#b88414", 10, 4); }), () => { const x = (v) => 128 + s * v; g.moveTo(x(40), 196); g.quadraticCurveTo(x(96), 180, x(112), 222); g.lineTo(x(96), 230); g.quadraticCurveTo(x(80), 214, x(44), 214); }); },
+      head(p, g) { p.shape("#f4c232", () => { g.moveTo(40, 86); g.quadraticCurveTo(70, 50, 100, 60); g.lineTo(128, 6); g.lineTo(156, 60); g.quadraticCurveTo(186, 50, 216, 86); g.quadraticCurveTo(128, 70, 40, 86); }); } },
+    "Sasuke Yeti": { fur: fur1(plain("#7a7cb8", "#4a4c80", "rgba(230,230,255,0.5)"), "#9a9ccc"), pad: "#c8b8f0",
+      outfit(p, g) { shirt(p, g, "#c8cad8"); p.shape("#7a4ad8", () => { g.moveTo(60, 228); g.quadraticCurveTo(128, 240, 196, 228); g.lineTo(196, 240); g.quadraticCurveTo(128, 252, 60, 240); }, 4); },
+      head(p, g) { spiky(p, g, "#262840", [[34, 80], [44, 30], [80, 8], [120, -4], [164, 4], [214, 34], [236, 90]]); } },
+    "Unicorn Yeti": { fur: fur1(plain("#f8a8d8", "#d066a8", "rgba(255,255,255,0.6)"), "#f290c8"), pad: "#ffc0e0",
+      under(p, g) { wings(p, g, plain("#ffffff", "#e0d6ea", "rgba(255,255,255,0.6)")); },
+      head(p, g) { p.shape(pat("#f8d6f0", (g2) => { g2.strokeStyle = "#e080c0"; g2.lineWidth = 3; for (let y = 0; y < 60; y += 10) { g2.beginPath(); g2.moveTo(100, y + 6); g2.lineTo(160, y); g2.stroke(); } }), () => { g.moveTo(112, 46); g.lineTo(134, -6); g.lineTo(146, 46); }); } },
+    "Adeniyi Yeti": { fur: FUR["White"], pad: "#4f8fd8", outfit(p, g) { shirt(p, g, "#1e3a34"); p.line([60, 230, 128, 236, 196, 230], 5, "#e8e8ea"); }, head(p, g) { horns(p, g, "#e8a03a", 0.45); } },
+    "Jack Frost Yeti": { fur: fur1(plain("#eef8ff", "#9ccbe8", "rgba(255,255,255,0.7)"), "#cde8f8"), pad: "#9ad4f0",
+      outfit(p, g) { p.shape("#5a9ad8", () => { g.moveTo(70, 196); g.quadraticCurveTo(128, 216, 186, 196); g.lineTo(186, 212); g.quadraticCurveTo(128, 232, 70, 212); }); p.shape("#5a9ad8", () => { g.rect(150, 210, 18, 40); }, 4); },
+      under(p, g) { for (const s of [-1, 1]) { const x = (v) => 128 + s * v; p.line([x(80), 214, x(108), 190, x(124), 150], 6, "#6a4022"); p.line([x(110), 186, x(126), 184, x(130), 176], 4, "#6a4022"); p.line([x(118), 166, x(110), 150, x(112), 138], 4, "#6a4022"); } } },
+    "Fire Yeti": { fur: fur1(flames, "#ffb43a"), pad: "#ffd86a", ink: "#7a1e08", glow: "#ff7a1e",
+      head(p, g) { p.shape(flames, () => { g.moveTo(54, 80); g.lineTo(70, 20); g.lineTo(90, 56); g.lineTo(110, 0); g.lineTo(128, 50); g.lineTo(150, -4); g.lineTo(166, 54); g.lineTo(188, 16); g.lineTo(202, 80); g.quadraticCurveTo(128, 60, 54, 80); }, 4); } },
+    "Sui Legend Yeti": { fur: fur1(water, "#5ab4f0"), pad: "#8ad8ff", ink: "#0c2c6a", glow: "#5ad2ff", outfit(p, g) { chain(p, g, "#f4f6fa", 7); } },
+    "Lucha Yeti": { fur: FUR["White"], pad: "#8a5ad8", outfit(p, g) { shirt(p, g, "#7a4ad8", 18); p.shape("#f4c232", () => { g.moveTo(132, 212); g.lineTo(116, 234); g.lineTo(130, 234); g.lineTo(120, 254); g.lineTo(144, 228); g.lineTo(130, 228); g.lineTo(142, 212); }, 3); },
+      helmet(p, g) { p.shape("#7a4ad8", () => { g.ellipse(128, 112, 84, 80, 0, 0, Math.PI * 2); }); p.line([60, 160, 128, 50, 196, 160], 7, "#f4c232"); p.line([128, 36, 128, 120, 128, 190], 5, "#f4c232");
+        horns(p, g, "#f4f4f6", 0.5); for (let y = 110; y < 190; y += 16) p.line([116, y, 128, y + 6, 140, y], 3); } },
+    "Gold Outline Yeti": { fur: fur1("#0a0a0a", "#0a0a0a"), pad: "#0a0a0a", ink: "#e8b43a", glow: "#ffcc4a" },
+    // these six names are in the collection, but no item carrying them is listed on Tradeport: drawn from the name
+    "Silver Surfer Yeti": { fur: fur1(grad(["#f4f6fa", "#a8b0bc", "#e0e4ea", "#7a828e"]), "#c8ced8"), pad: "#d8dee8", glow: "#dfe8ff",
+      under(p, g) { p.shape(grad(["#f4f6fa", "#9aa2ae"]), () => { g.ellipse(128, 250, 130, 18, 0, 0, Math.PI * 2); }); } },
+    "Fashion Diva Yeti": { fur: fur1(plain("#f8b8d8", "#d070a8", "rgba(255,255,255,0.6)"), "#f6a0c8"), pad: "#ff8ac0",
+      outfit(p, g) { shirt(p, g, "#1c1c20"); for (let x = 74; x <= 182; x += 12) p.shape("#fdfcf6", () => { g.arc(x, 200 + Math.sin((x - 74) / 108 * Math.PI) * 10, 5, 0, Math.PI * 2); }, 2); },
+      head(p, g) { p.shape("#f2e0b8", () => { g.ellipse(128, 70, 120, 26, 0, 0, Math.PI * 2); }); p.shape("#f2e0b8", () => { g.moveTo(74, 66); g.quadraticCurveTo(76, 14, 128, 12); g.quadraticCurveTo(180, 14, 182, 66); });
+        p.shape("#e0287a", () => { g.moveTo(76, 56); g.quadraticCurveTo(128, 64, 180, 56); g.lineTo(180, 68); g.quadraticCurveTo(128, 76, 76, 68); }, 4); } },
+    "Matrix Yeti": { fur: fur1(code, "#123a1a"), pad: "#1a4a24", ink: "#0a0a0a",
+      outfit(p, g) { p.shape("#121214", () => { g.moveTo(26, 256); g.quadraticCurveTo(30, 206, 78, 194); g.quadraticCurveTo(128, 204, 178, 194); g.quadraticCurveTo(226, 206, 230, 256); }); collar(p, g, "#1e1e22"); } },
+    "Terminator Yeti": { fur: fur1(grad(["#d8dce4", "#8a909c", "#c0c6d0", "#5a606c"]), "#a0a6b2"), pad: "#ff2a2a",
+      outfit(p, g) { shirt(p, g, "#1a1a1e"); collar(p, g, "#26262a"); } },
+    "Marble Legend Yeti": { fur: fur1(veins("#f4f2ee", "#8a8a92"), "#e0ded8"), pad: "#d8d6d0" },
+    "Avatar Yeti": { fur: fur1(pat("#3a8ad8", (g) => { g.strokeStyle = "#1c4a8a"; g.lineWidth = 3; for (let i = 0; i < 18; i++) { g.beginPath(); g.moveTo((i * 37) % SIZE, (i * 53) % SIZE); g.quadraticCurveTo((i * 37) % SIZE + 10, (i * 53) % SIZE + 10, (i * 37) % SIZE + 4, (i * 53) % SIZE + 24); g.stroke(); }
+      g.fillStyle = "rgba(200,240,255,0.8)"; for (let i = 0; i < 30; i++) { g.beginPath(); g.arc((i * 71) % SIZE, (i * 43) % SIZE, 2, 0, Math.PI * 2); g.fill(); } }), "#5aa8e8"), pad: "#f4c232",
+      head(p, g) { p.line([128, 100, 140, 160, 130, 230], 10); p.line([128, 100, 140, 160, 130, 230], 6, "#2a2a30"); } },
+  };
+  let one = null;   // the one-of-one being drawn (set by draw)
+
+
   // ---------- the Yeti ----------
   function back(g, p, t, num) {
-    const fur = furFill(t["Fur"]), muzzle = furOf(t["Fur"]).muzzle;
+    const fur = furFill(t["Fur"]), muzzle = furOf(t["Fur"]).muzzle, o = one || {};
+    if (o.under) o.under(p, g);
     p.shape(fur, () => { g.moveTo(30, 256); g.quadraticCurveTo(34, 206, 80, 192); g.lineTo(176, 192); g.quadraticCurveTo(222, 206, 226, 256); });
     (OUTFIT[t["Accessories"]] || { back() {} }).back(p, g, num);
-    // ears either side, then the back of the head: all fur
-    p.shape(muzzle, () => { g.ellipse(48, 118, 18, 24, -0.3, 0, Math.PI * 2); }, 5);
-    p.shape(muzzle, () => { g.ellipse(208, 118, 18, 24, 0.3, 0, Math.PI * 2); }, 5);
-    p.shape(fur, () => shag(g, 128, 116, 80, 78, 36, 0, Math.PI * 2, 0.22));
-    // a few tufts so the back reads as hair, not a ball
-    p.line([100, 140, 112, 160, 106, 176], 4); p.line([156, 140, 144, 160, 150, 176], 4); p.line([128, 130, 130, 154, 126, 174], 4);
+    if (o.outfit) o.outfit(p, g, num);
+    if (o.helmet) o.helmet(p, g);
+    else {
+      // ears either side, then the back of the head: all fur
+      p.shape(muzzle, () => { g.ellipse(48, 118, 18, 24, -0.3, 0, Math.PI * 2); }, 5);
+      p.shape(muzzle, () => { g.ellipse(208, 118, 18, 24, 0.3, 0, Math.PI * 2); }, 5);
+      p.shape(fur, () => shag(g, 128, 116, 80, 78, 36, 0, Math.PI * 2, 0.22));
+      // a few tufts so the back reads as hair, not a ball
+      p.line([100, 140, 112, 160, 106, 176], 4); p.line([156, 140, 144, 160, 150, 176], 4); p.line([128, 130, 130, 154, 126, 174], 4);
+    }
     strap(p, g, t["Eyes"]);
     (HEAD[t["Head Gear"]] || { back() {} }).back(p, g);
+    if (o.head) o.head(p, g);
+    if (o.over) o.over(p, g);
   }
 
   // Three-quarter back view (home screen): the rocket flies away up and to the left, so the Yeti is seen mostly
@@ -396,13 +617,16 @@
   // out on the left, looking where the rocket goes.
   const LIP = { Blue: "#4f9ad8", Pink: "#f08bb0", Purple: "#a57be0" };
   function threeQuarter(g, p, t, num) {
-    const fur = furFill(t["Fur"]), pad = PADS[t["Face Pads"]] || PADS.Pink, muzzle = furOf(t["Fur"]).muzzle;
-    const lip = t["Mouth"] === "Zipper" ? "#8a8d94" : LIP[String(t["Mouth"] || "").split(" ")[0]] || LIP.Pink;
+    const o = one || {}, fur = furFill(t["Fur"]), pad = o.pad || PADS[t["Face Pads"]] || PADS.Pink, muzzle = furOf(t["Fur"]).muzzle;
+    const lip = o.pad ? o.pad : t["Mouth"] === "Zipper" ? "#8a8d94" : LIP[String(t["Mouth"] || "").split(" ")[0]] || LIP.Pink;
     g.save(); g.translate(10, 0);
+    if (o.under) o.under(p, g);
     p.shape(fur, () => { g.moveTo(30, 256); g.quadraticCurveTo(34, 206, 80, 192); g.lineTo(176, 192); g.quadraticCurveTo(222, 206, 226, 256); });
     (OUTFIT[t["Accessories"]] || { back() {} }).back(p, g, num);
+    if (o.outfit) o.outfit(p, g, num);
     g.restore();
     // the face, turned away: cheek, snout and the edge of the lips, mostly hidden behind the fur
+    if (!o.helmet) {
     p.shape((g2) => { g2.fillStyle = muzzle; g2.fillRect(0, 0, SIZE, SIZE); g2.fillStyle = pad; g2.fillRect(0, 0, SIZE, 136); }, () => { g.ellipse(80, 128, 36, 48, 0.15, 0, Math.PI * 2); });
     p.shape(lip, () => { g.ellipse(58, 162, 20, 13, -0.2, 0, Math.PI * 2); }, 5);
     p.shape(pad, () => { g.ellipse(48, 124, 14, 12, -0.2, 0, Math.PI * 2); }, 5);
@@ -412,22 +636,29 @@
     p.shape(muzzle, () => { g.ellipse(222, 118, 18, 24, 0.35, 0, Math.PI * 2); }, 5);
     p.shape(fur, () => shag(g, 146, 116, 76, 78, 36, 0, Math.PI * 2, 0.22));
     p.line([120, 140, 130, 160, 124, 176], 4); p.line([170, 140, 160, 160, 166, 176], 4); p.line([146, 130, 148, 154, 144, 174], 4);
+    }
     g.save(); g.translate(18, 2); g.rotate(-0.06);
+    if (o.helmet) o.helmet(p, g);
     strap(p, g, t["Eyes"]);
     (HEAD[t["Head Gear"]] || { back() {} }).back(p, g);
+    if (o.head) o.head(p, g);
     g.restore();
     faceExtras(p, g, t);
+    if (o.over) { g.save(); g.translate(10, 0); o.over(p, g); g.restore(); }
   }
 
   // img: the Yeti's NFT art, used for one-of-ones (which have no Fur trait)
   function draw(view, traits, number, img) {
     const c = newCanvas(), g = c.getContext("2d"), p = pen(g);
     const t = traits || {};
-    artFur = !FUR[t["Fur"]] && img ? (() => { try { return furFromArt(img); } catch (e) { return null; } })() : null;
-    (view === "back" ? back : threeQuarter)(g, p, t, number);
-    artFur = null;
+    one = ONE[t["Mystic Yeti"]] || null;
+    artFur = FUR[t["Fur"]] ? null : one && one.fur ? one.fur : img ? (() => { try { return furFromArt(img); } catch (e) { return null; } })() : null;
+    if (one && one.ink) ink = one.ink;
+    if (one && one.glow) { g.shadowColor = one.glow; g.shadowBlur = 12; }
+    try { (view === "back" ? back : threeQuarter)(g, p, t, number); }
+    finally { artFur = null; one = null; ink = INK; }
     return c;
   }
 
-  root.SkimYetiArt = { draw, FUR, HEAD, OUTFIT, PADS };
+  root.SkimYetiArt = { draw, FUR, HEAD, OUTFIT, PADS, ONE };
 })(window);
