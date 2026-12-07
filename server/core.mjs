@@ -332,9 +332,15 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
   async function yetiImage(req) {
     const n = Number(new URL(req.url).searchParams.get("n"));
     if (!Number.isInteger(n) || n < 1 || n > 99999) throw new HttpError(400, "Bad Yeti number");
-    let r;
-    try { r = await fetchImpl(YETI_IMAGE(n), { signal: AbortSignal.timeout(15000) }); } catch { r = null; }
-    if (!r || !r.ok) throw new HttpError(502, "Couldn't load that Yeti's image");
+    // The image site now and then answers with its HTML page instead of the image: only an image counts, and it gets a second try
+    let r = null;
+    for (let i = 0; i < 2 && !r; i++) {
+      try {
+        const x = await fetchImpl(YETI_IMAGE(n), { signal: AbortSignal.timeout(15000) });
+        if (x.ok && /^image\//.test(x.headers.get("content-type") || "")) r = x;
+      } catch {}
+    }
+    if (!r) throw new HttpError(502, "Couldn't load that Yeti's image");
     return new Response(await r.arrayBuffer(), { status: 200, headers: { "content-type": r.headers.get("content-type") || "image/png",
       "cache-control": "public, max-age=86400, s-maxage=604800, immutable" } });
   }
