@@ -9,6 +9,7 @@ import Traits from "../public/js/traits.js";
 import Quests from "../public/js/quests.js";
 import { mutate } from "./store.mjs";
 import { lofi as makeLofi, YETI_IMAGE } from "./lofi.mjs";
+import { prizePool as makePrize, splitPrize, formatUnits, LOFI_COIN, LOFI_DECIMALS } from "./prize.mjs";
 
 // The game's own distance maths (the same file the browser runs), so the server and the game always agree
 const maxMeters = (seconds) => Traits.maxPossibleMeters(seconds) + 5;
@@ -29,7 +30,7 @@ const PILOTS = ["rocket"];
 // Mystic Yeti pilots: "yeti" + the NFT's number. Only a wallet that holds that Yeti on Sui mainnet can fly it.
 const YETI_RE = /^yeti([1-9][0-9]{0,4})$/;
 
-export function createApp({ store, secret, now = Date.now, env = process.env, walrus = null, sui = undefined, lofi = undefined, fetchImpl = (...a) => fetch(...a) }) {
+export function createApp({ store, secret, now = Date.now, env = process.env, walrus = null, sui = undefined, lofi = undefined, prize = undefined, fetchImpl = (...a) => fetch(...a) }) {
   if (!secret) throw new Error("SESSION_SECRET is required");
   // Sui settings: the network players sign in on, and the arcade contract that keeps the on-chain Ranks
   const NETWORK = env.SUI_NETWORK || "testnet";
@@ -48,6 +49,14 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
   // Lofi the Yeti holdings (Mystic Yetis and LOFI) are read from Sui mainnet, whatever network the game runs on
   let lofiP = lofi === undefined ? null : Promise.resolve(lofi);
   const getLofi = () => (lofiP ||= suiClient("mainnet", env.SUI_MAINNET_RPC || "").then((c) => (c ? makeLofi({ client: c }) : null)));
+  // The weekly LOFI prize pool, a separate contract on Sui mainnet (move-prize/). Off until PRIZE_PACKAGE and PRIZE_POOL are set.
+  const PRIZE = { package: env.PRIZE_PACKAGE || "", pool: env.PRIZE_POOL || "", coin: env.PRIZE_COIN || LOFI_COIN,
+    decimals: Number(env.PRIZE_DECIMALS || LOFI_DECIMALS), symbol: env.PRIZE_SYMBOL || "LOFI",
+    // How much of the sponsor balance each week's open prize is: a fixed amount (whole coins), or else a share of the balance
+    weekly: env.PRIZE_OPEN_WEEKLY || "", share: Number(env.PRIZE_OPEN_SHARE || 10) };
+  let prizeP = prize === undefined ? null : Promise.resolve(prize);
+  const getPrize = () => (!(PRIZE.package && PRIZE.pool) ? Promise.resolve(null)
+    : (prizeP ||= suiClient("mainnet", env.SUI_MAINNET_RPC || "").then((c) => (c ? makePrize({ client: c, poolId: PRIZE.pool }) : null))));
   async function holdingsOf(id, opts) {
     const l = await getLofi();
     if (!l) throw new HttpError(503, "Can't check Lofi the Yeti holdings right now");
@@ -77,6 +86,7 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
   const body = async (req) => { try { return await req.json(); } catch { throw new HttpError(400, "Send JSON"); } };
 
   const pilotKey = (id) => "pilot/" + id;
+  const weekKey = (w) => "week/" + w;
   const clean = (s) => (typeof s === "string" ? s.trim() : "");
 
   // ---- accounts: Sui wallet sign-in, then a pilot name ----
@@ -132,7 +142,7 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
     }, blankQuest());
     return { pin: rec.pin };
   }
-  const config = async () => ({ network: NETWORK, rpc: SUI_RPC || null, package: PACKAGE || null, arcade: ARCADE || null, explorer: EXPLORER,
+  const config = async () => ({ prize: PRIZE.package && PRIZE.pool ? prizeConf() : null, network: NETWORK, rpc: SUI_RPC || null, package: PACKAGE || null, arcade: ARCADE || null, explorer: EXPLORER,
     walrus: store_.enabled, walrusAggregator: store_.url("x") ? store_.url("x").slice(0, -2) : null, onChain: ON_CHAIN });
 
   // ---- runs (same calls the game has always made: start, fly, finish) ----
@@ -199,6 +209,15 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
       return b.slice(0, 100);
     }, []);
     const rank = board.findIndex((e) => e.id === id) + 1 || null;
+    // This week's Ranks (weeks start Monday 00:00 UTC): the prize pool pays this week's top 10
+    await mutate(store, weekKey(Quests.weekNumber(now())), (b) => {
+      const i = b.findIndex((e) => e.id === id);
+      if (i >= 0 && b[i].points >= points) return undefined;
+      if (i >= 0) b.splice(i, 1);
+      b.push({ id, name, pilot: r.p, points, meters, at: now(), lofi: rec.lofi || null });
+      b.sort((a, c) => c.points - a.points || a.at - c.at);
+      return b.slice(0, 200);
+    }, []);
     // Saving on-chain is a second step (POST /api/run/seal): it stores the run on Walrus and signs the ticket.
     // Keeping it out of this call means the game-over card never waits for Walrus.
     let chain = null;
@@ -345,6 +364,61 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
       "cache-control": "public, max-age=86400, s-maxage=604800, immutable" } });
   }
 
+  // ---- weekly prize pool ----
+  // Who wins what in week w: the open prize (sponsor money) to the week's top 10, and the entrants' prize (that week's
+  // entry fees) to the top 10 of the players who entered. Amounts are raw coin units (strings).
+  function prizePlan(w, st, board) {
+    const sponsor = BigInt(st.sponsor);
+    let open = PRIZE.weekly ? BigInt(Math.round(Number(PRIZE.weekly) * 100)) * 10n ** BigInt(PRIZE.decimals) / 100n : sponsor * BigInt(Math.round(PRIZE.share * 100)) / 10000n;
+    if (open > sponsor) open = sponsor;
+    const entered = new Set(st.entrants.map((a) => normalizeAddress(a)));
+    const row = (e, i) => ({ rank: i + 1, address: e.id, name: e.name, pilot: e.pilot, points: e.points, lofi: e.lofi || null });
+    const top = board.slice(0, 10);
+    const ins = board.filter((e) => entered.has(normalizeAddress(e.id))).slice(0, 10);
+    const openShares = top.length ? splitPrize(open, top.length) : [];
+    const inShares = ins.length ? splitPrize(st.fees, ins.length) : [];
+    return {
+      week: w, paid: st.paid, openAmount: String(top.length ? open : 0n), entrantsAmount: String(st.fees),
+      open: top.map((e, i) => ({ ...row(e, i), amount: String(openShares[i]), entered: entered.has(normalizeAddress(e.id)) })),
+      entrants: ins.map((e, i) => ({ ...row(e, i), amount: String(inShares[i]) })),
+      entrantCount: st.entrants.length,
+    };
+  }
+  const prizeConf = () => ({ enabled: true, network: "mainnet", package: PRIZE.package, pool: PRIZE.pool, coin: PRIZE.coin, decimals: PRIZE.decimals, symbol: PRIZE.symbol });
+  async function prizeInfo(req) {
+    const pz = await getPrize();
+    const w = Quests.weekNumber(now());
+    if (!pz) return { enabled: false, week: w, endsAt: Quests.nextWeekAt(now()) };
+    let st;
+    try { st = await pz.state(w, { fresh: new URL(req.url).searchParams.get("fresh") === "1" }); }
+    catch (e) { console.error("prize", e.message); throw new HttpError(503, "Couldn't read the prize pool on Sui mainnet. Try again in a moment."); }
+    const board = (await store.read(weekKey(w))).value || [];
+    const plan = prizePlan(w, st, board);
+    const id = who(req);
+    let me = null;
+    if (id) {
+      const i = board.findIndex((e) => e.id === id);
+      me = { address: id, rank: i >= 0 ? i + 1 : null, points: i >= 0 ? board[i].points : 0, entered: st.entrants.some((a) => normalizeAddress(a) === normalizeAddress(id)) };
+    }
+    return { ...prizeConf(), week: w, endsAt: Quests.nextWeekAt(now()), sponsor: String(st.sponsor), entryFee: String(st.entryFee),
+      totalPaid: String(st.totalPaid), totalDeposited: String(st.totalDeposited), players: board.length, plan, me,
+      text: { sponsor: formatUnits(st.sponsor, PRIZE.decimals), entryFee: formatUnits(st.entryFee, PRIZE.decimals), open: formatUnits(plan.openAmount, PRIZE.decimals),
+        entrants: formatUnits(plan.entrantsAmount, PRIZE.decimals), totalPaid: formatUnits(st.totalPaid, PRIZE.decimals) } };
+  }
+  // A finished week's final winners, for the admin's payout (prize.html)
+  async function prizeWeek(req) {
+    const pz = await getPrize();
+    if (!pz) throw new HttpError(404, "The prize pool isn't set up yet");
+    const w = Number(new URL(req.url).searchParams.get("w"));
+    const cur = Quests.weekNumber(now());
+    if (!Number.isInteger(w) || w < 0 || w >= cur) throw new HttpError(400, "Pick a week that has ended");
+    let st;
+    try { st = await pz.state(w, { fresh: true }); }
+    catch (e) { console.error("prize", e.message); throw new HttpError(503, "Couldn't read the prize pool on Sui mainnet. Try again in a moment."); }
+    const board = (await store.read(weekKey(w))).value || [];
+    return { ...prizeConf(), currentWeek: cur, startsAt: ((w * 7) - 3) * DAY, endsAt: ((w + 1) * 7 - 3) * DAY, sponsor: String(st.sponsor), plan: prizePlan(w, st, board) };
+  }
+
   // ---- router ----
   const routes = {
     "GET /api/config": config,
@@ -364,6 +438,8 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
     "GET /api/holder": holder,
     "GET /api/holder/tiers": holderTiers,
     "GET /api/yeti/image": yetiImage,
+    "GET /api/prize": prizeInfo,
+    "GET /api/prize/week": prizeWeek,
   };
 
   async function handle(req) {

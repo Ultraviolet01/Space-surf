@@ -1,0 +1,6 @@
+[package]
+name = "space_surf_prize"
+edition = "2024"
+
+[addresses]
+space_surf_prize = "0x0"

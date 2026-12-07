@@ -9,7 +9,7 @@
   },
   "scripts": {
     "dev": "node server/dev.mjs",
-    "test": "node --test test/badges.test.mjs test/server.test.mjs test/store.test.mjs test/vercel.test.mjs test/ticket.test.mjs test/walrus.test.mjs test/quests.test.mjs",
+    "test": "node --test test/badges.test.mjs test/server.test.mjs test/store.test.mjs test/vercel.test.mjs test/ticket.test.mjs test/walrus.test.mjs test/quests.test.mjs test/prize.test.mjs",
     "test:browser": "node test/e2e.mjs",
     "build:sui": "esbuild src/sui-browser.mjs --bundle --minify --format=iife --global-name=SuiKit --target=es2020 --outfile=public/vendor/sui.js",
     "gen": "node scripts/gen-badges.mjs && node scripts/gen-fixtures.mjs"

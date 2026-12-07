@@ -146,5 +146,116 @@
     return a.board.slice(0, n).map((e, i) => ({ rank: i + 1, address: e.pilot, name: e.name, pilot: e.ship, points: +e.points, meters: +e.meters, blobId: e.blob_id }));
   }
 
-  root.SkimWallet = { installed, wallets, connect, disconnect, signMessage, submitRun, topPilots };
+  // ---- the weekly prize pool, on Sui mainnet (move-prize/sources/prize.move) ----
+  const clientFor = async (network, rpc) => {
+    const K = await kit();
+    const key = network + "|" + (rpc || "");
+    return clients[key] || (clients[key] = new K.SuiGrpcClient({ network, baseUrl: rpc || "https://fullnode." + network + ".sui.io:443" }));
+  };
+  // The wallet's coins of `type`, merged and split to exactly `amount` (raw units) inside `tx`
+  async function coinOf(tx, owner, type, amount, network) {
+    const client = await clientFor(network);
+    const coins = [];
+    let cursor = null, have = 0n;
+    do {
+      const r = await client.core.listCoins({ owner, coinType: type, cursor, limit: 50 });
+      for (const c of r.objects || r.coins || []) { coins.push(c); have += BigInt(c.balance); if (have >= amount) break; }
+      cursor = have < amount && r.hasNextPage ? r.cursor : null;
+    } while (cursor);
+    if (have < BigInt(amount)) { const e = new Error("not enough"); e.notEnough = true; e.have = have; throw e; }
+    const [first, ...rest] = coins.map((c) => tx.object(c.objectId));
+    if (rest.length) tx.mergeCoins(first, rest);
+    return tx.splitCoins(first, [tx.pure.u64(BigInt(amount))])[0];
+  }
+  // Builds a transaction with `build(tx, K)`, then has the wallet sign and send it on `network`
+  async function send(address, network, build, errors = {}) {
+    const K = await kit();
+    if (!current || current.account.address !== address) await connect(network);
+    const tx = new K.Transaction();
+    tx.setSender(address);
+    await build(tx, K);
+    try {
+      const r = await K.signAndExecuteTransaction(current.wallet, { transaction: tx, account: current.account, chain: chainOf(network) });
+      return { digest: r.digest, effects: r.effects, raw: r };
+    } catch (e) {
+      const text = String((e && e.message) || e);
+      const code = (/prize.*?(?:abort code|MoveAbort)[^0-9]*(\d+)/i.exec(text) || /,\s*(\d+)\)\s*in command/.exec(text) || [])[1];
+      if (code && errors[code]) throw new Error(errors[code]);
+      if (/insufficient|InsufficientGas|GasBalanceTooLow|No valid gas coins/i.test(text)) throw new Error(network === "mainnet"
+        ? "Not enough SUI for the gas fee on Sui mainnet. Add a little SUI to this wallet and try again." : "Not enough SUI for the gas fee.");
+      throw new Error(why(e, "The transaction didn't go through."));
+    }
+  }
+  const PRIZE_ERRORS = { 1: "That admin key belongs to another pool.", 2: "Paid entry is off this week.", 3: "The entry fee changed. Reload and try again.",
+    4: "You've already entered this week.", 5: "That week hasn't ended yet.", 6: "That week was already paid out.", 7: "At most 10 winners per prize.",
+    8: "The pool doesn't hold that much.", 9: "One of the entrants' winners didn't enter that week.", 10: "A winner is listed twice.",
+    11: "That week has entry fees, so it needs entrant winners.", 12: "The open prize needs at least one winner." };
+  const P = (c) => c.package + "::prize::";
+  const notEnough = (c, what) => (e) => { if (e.notEnough) throw new Error("This wallet doesn't hold enough " + (c.symbol || "LOFI") + " on Sui mainnet " + what + "."); throw e; };
+  // Pays this week's entry fee (raw units)
+  function prizeEnter(c, address, fee) {
+    return send(address, "mainnet", async (tx) => {
+      const coin = await coinOf(tx, address, c.coin, BigInt(fee), "mainnet").catch(notEnough(c, "to enter"));
+      tx.moveCall({ target: P(c) + "enter", typeArguments: [c.coin], arguments: [tx.object(c.pool), coin, tx.object.clock()] });
+    }, PRIZE_ERRORS);
+  }
+  // Adds to the open prize (anyone)
+  function prizeDeposit(c, address, amount) {
+    return send(address, "mainnet", async (tx) => {
+      const coin = await coinOf(tx, address, c.coin, BigInt(amount), "mainnet").catch(notEnough(c, "for that deposit"));
+      tx.moveCall({ target: P(c) + "deposit", typeArguments: [c.coin], arguments: [tx.object(c.pool), coin] });
+    }, PRIZE_ERRORS);
+  }
+  // The PrizeAdmin keys this wallet holds for the pool
+  async function prizeAdminCaps(c, address) {
+    const K = await kit();
+    const client = await clientFor("mainnet");
+    const r = await client.core.listOwnedObjects({ owner: address, type: P(c) + "PrizeAdmin", include: { content: true } });
+    const Cap = K.bcs.struct("PrizeAdmin", { id: K.bcs.Address, pool: K.bcs.Address });
+    return (r.objects || []).map((o) => ({ id: o.objectId, pool: Cap.parse(o.content).pool }))
+      .filter((x) => K.normalizeSuiAddress(x.pool) === K.normalizeSuiAddress(c.pool));
+  }
+  function prizePayWeek(c, address, cap, week, open, openAmount, entrants) {
+    return send(address, "mainnet", (tx) => {
+      tx.moveCall({ target: P(c) + "pay_week", typeArguments: [c.coin], arguments: [tx.object(cap), tx.object(c.pool), tx.pure.u64(week),
+        tx.pure.vector("address", open), tx.pure.u64(BigInt(openAmount)), tx.pure.vector("address", entrants), tx.object.clock()] });
+    }, PRIZE_ERRORS);
+  }
+  function prizeSetFee(c, address, cap, fee) {
+    return send(address, "mainnet", (tx) => {
+      tx.moveCall({ target: P(c) + "set_entry_fee", typeArguments: [c.coin], arguments: [tx.object(cap), tx.object(c.pool), tx.pure.u64(BigInt(fee))] });
+    }, PRIZE_ERRORS);
+  }
+  function prizeWithdraw(c, address, cap, amount) {
+    return send(address, "mainnet", (tx) => {
+      const coin = tx.moveCall({ target: P(c) + "withdraw", typeArguments: [c.coin], arguments: [tx.object(cap), tx.object(c.pool), tx.pure.u64(BigInt(amount))] });
+      tx.transferObjects([coin], address);
+    }, PRIZE_ERRORS);
+  }
+  // One-time setup from the browser: publish the prize contract (bytecode built from move-prize/), then create the pool
+  // for `coin`. Returns the new package / pool / admin ids, read from the transactions' effects.
+  async function prizeSetup(address, bytecode, coin) {
+    const client = await clientFor("mainnet");
+    const created = async (digest) => {
+      const r = await client.core.waitForTransaction({ digest, include: { objectTypes: true, effects: true } });
+      const tx = r.Transaction || r.transaction || r;
+      return { changed: (tx.effects && tx.effects.changedObjects) || [], types: tx.objectTypes || {} };
+    };
+    const pub = await send(address, "mainnet", (tx) => {
+      const up = tx.publish({ modules: bytecode.modules, dependencies: bytecode.dependencies });
+      tx.transferObjects([up], address);
+    });
+    const a = await created(pub.digest);
+    const pkg = a.changed.find((o) => o.outputState === "PackageWrite" || a.types[o.objectId] === "package");
+    if (!pkg) throw new Error("Published, but couldn't find the package id. Transaction: " + pub.digest);
+    const made = await send(address, "mainnet", (tx) => { tx.moveCall({ target: pkg.objectId + "::prize::create", typeArguments: [coin] }); });
+    const b = await created(made.digest);
+    const typeOf = (o) => b.types[o.objectId] || "";
+    const pool = b.changed.find((o) => /::prize::Pool</.test(typeOf(o)));
+    const admin = b.changed.find((o) => /::prize::PrizeAdmin$/.test(typeOf(o)));
+    return { package: pkg.objectId, pool: pool && pool.objectId, admin: admin && admin.objectId, digests: [pub.digest, made.digest] };
+  }
+
+  root.SkimWallet = { installed, wallets, connect, disconnect, signMessage, submitRun, topPilots,
+    prizeEnter, prizeDeposit, prizeAdminCaps, prizePayWeek, prizeSetFee, prizeWithdraw, prizeSetup };
 })(typeof self !== "undefined" ? self : this);

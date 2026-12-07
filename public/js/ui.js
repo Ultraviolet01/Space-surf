@@ -79,8 +79,9 @@
   // ---------- Helpers ----------
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   function show(panelId) {
-    ["menuPanel", "pilotPanel", "lbPanel", "howPanel", "questPanel"].forEach(id => $(id).classList.toggle("show", id === panelId));
+    ["menuPanel", "pilotPanel", "lbPanel", "howPanel", "questPanel", "prizePanel"].forEach(id => $(id).classList.toggle("show", id === panelId));
     if (panelId !== "questPanel") clearInterval(questTimer);
+    if (panelId !== "prizePanel") clearInterval(prizeTimer);
     if (panelId === "menuPanel") { refreshHome(); $("questStrip").classList.remove("show"); stopReveal(); }
   }
   function setStatus(el, text, kind) { el.textContent = text; el.className = "status" + (kind ? " " + kind : ""); }
@@ -142,6 +143,9 @@
     $("howBtn").onclick = openHow;
     $("howBack").onclick = () => show("menuPanel");
     $("lbBack").onclick = () => show("menuPanel");
+    $("prizeBtn").onclick = () => openPrize();
+    $("prizeBack").onclick = () => show("menuPanel");
+    $("prizeRefresh").onclick = () => openPrize(true);
     $("lbRefresh").onclick = openLeaderboard;
     $("questBtn").onclick = openQuests;
     $("questBack").onclick = () => show("menuPanel");
@@ -264,6 +268,7 @@
       "<li>Yetis are read from <b>Sui mainnet</b>, same address, so keep your wallet on Testnet. No Yeti? You fly the rocket on your own.</li></ul></div>" +
       '<div class="md" style="--pc:#ffcf4d"><div class="md-n" style="color:#ffcf4d">LOFI BADGE</div><ul>' +
       "<li>Hold <b>LOFI</b> in the same wallet and a badge shows next to your name on the Ranks.</li>" +
+      "<li><b>Weekly prize:</b> this week's top 10 share a LOFI prize from the pool (tap <b>Prize</b>). Free for everyone; an optional paid entry adds an entrants-only prize.</li>" +
       '<li><span class="lofi-badge t-bronze">LOFI Bronze</span> 1,000+</li><li><span class="lofi-badge t-silver">LOFI Silver</span> 100,000+</li>' +
       '<li><span class="lofi-badge t-gold">LOFI Gold</span> 1,000,000+</li><li><span class="lofi-badge t-whale">LOFI Whale</span> 10,000,000+</li></ul></div>';
     // Page 6: a sample streak, 4 days in, with the day-6 reward ahead
@@ -1016,6 +1021,91 @@
     const tier = e.lofi && LOFI_TIERS[e.lofi] ? '<span class="lofi-badge t-' + esc(e.lofi) + '" title="Holds LOFI on Sui">' + esc(LOFI_TIERS[e.lofi]) + "</span>" : "";
     return '<div class="who"><span class="nm">' + esc(e.username) + "</span>" + tier + '</div><div class="chog">' + esc(ship) + runLink(e) + "</div>";
   }
+  // ---------- Weekly LOFI prize ----------
+  // The pool is a contract on Sui mainnet; the server works out this week's winners from the weekly Ranks.
+  let prizeTimer = null;
+  const until = (t) => {
+    const s = Math.max(0, Math.floor((t - Date.now()) / 1000)), d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
+    return d ? d + "d " + h + "h" : h ? h + "h " + m + "m" : m + "m " + (s % 60) + "s";
+  };
+  function units(raw, dec) {
+    const v = BigInt(raw || 0), d = 10n ** BigInt(dec), w = v / d, f = ((v % d) * 100n) / d;
+    return w.toLocaleString("en-US") + (f ? "." + String(f).padStart(2, "0").replace(/0$/, "") : "");
+  }
+  async function openPrize(fresh) {
+    show("prizePanel");
+    const st = $("prizeStatus");
+    $("prizeTop").innerHTML = '<div class="lb-row skeleton"></div>';
+    $("prizeList").innerHTML = '<div class="lb-row skeleton"></div>'.repeat(3);
+    st.textContent = ""; st.className = "lb-status";
+    $("prizeRule").textContent = "";
+    let r;
+    try { r = await apiCall("/prize" + (fresh ? "?fresh=1" : ""), null, S.token); }
+    catch (e) { $("prizeTop").innerHTML = ""; $("prizeList").innerHTML = ""; st.textContent = e.message || "Couldn't load the prize."; st.className = "lb-status warn"; return; }
+    if (!$("prizePanel").classList.contains("show")) return;
+    renderPrize(r);
+    clearInterval(prizeTimer);
+    prizeTimer = setInterval(() => { const el = $("prizeEnds"); if (el) el.textContent = until(r.endsAt); if (Date.now() > r.endsAt) { clearInterval(prizeTimer); openPrize(true); } }, 1000);
+  }
+  function renderPrize(r) {
+    if (!r.enabled) {
+      $("prizeTop").innerHTML = '<div class="lb-empty"><div class="t">COMING SOON</div><p>A weekly LOFI prize pool for the top 10 pilots is on its way.</p></div>';
+      $("prizeList").innerHTML = "";
+      return;
+    }
+    const sym = esc(r.symbol), dec = r.decimals, plan = r.plan;
+    const fee = BigInt(r.entryFee || 0);
+    $("prizeSub").textContent = "WEEK " + r.week + " · " + r.symbol + " ON SUI";
+    $("prizeTop").innerHTML =
+      '<div class="wp-card wp-open"><div class="wp-k">THIS WEEK\'S PRIZE</div><div class="wp-v">' + esc(units(plan.openAmount === "0" ? 0 : plan.openAmount, dec)) + " <small>" + sym + "</small></div>" +
+        '<div class="wp-d">Shared by this week\'s <b>top 10</b>: 30 · 20 · 12 · 8 · 6 · 6 · 5 · 5 · 4 · 4%</div></div>' +
+      '<div class="wp-card"><div class="wp-k">ENDS IN</div><div class="wp-v" id="prizeEnds">' + esc(until(r.endsAt)) + '</div><div class="wp-d">Monday 00:00 UTC · ' + r.players + " pilot" + (r.players === 1 ? "" : "s") + " this week</div></div>";
+    const me = r.me;
+    let entry = "";
+    if (fee > 0n) {
+      const action = !S.token ? '<button id="prizeEnterBtn">Connect to enter</button>'
+        : me && me.entered ? '<span class="wp-in">YOU\'RE IN ✓</span>'
+        : '<button id="prizeEnterBtn">Enter · ' + esc(units(r.entryFee, dec)) + " " + sym + "</button>";
+      entry = '<div class="wp-card wp-ent"><div><div class="wp-k">ENTRANTS\' PRIZE</div><div class="wp-v">' + esc(units(plan.entrantsAmount, dec)) + " <small>" + sym + "</small></div>" +
+        '<div class="wp-d">Every entry fee this week, shared by the top 10 entrants · ' + plan.entrantCount + " entered. Optional: the prize above is free for everyone.</div></div>" + action + "</div>";
+    }
+    $("prizeTop").insertAdjacentHTML("beforeend", entry);   // spans the whole row under the two cards above
+    const btn = $("prizeEnterBtn");
+    if (btn) btn.onclick = () => (S.token ? enterPrize(r, btn) : connectWallet());
+    const rows = plan.open.map((e) => {
+      const mine = me && e.address === me.address;
+      const ent = plan.entrants.find((x) => x.address === e.address);
+      return '<div class="lb-row lb-entry' + (mine ? " mine" : "") + '"><div class="rk">' + e.rank + '</div><div class="names">' + entryNames({ username: e.name, pilot: e.pilot, lofi: e.lofi }) + "</div>" +
+        '<div class="wp-pts">' + e.points.toLocaleString("en-US") + ' <small>pts</small></div><div class="big wp-amt">' + esc(units(e.amount, dec)) + " <small>" + sym + "</small>" +
+        (ent ? '<div class="wp-plus">+' + esc(units(ent.amount, dec)) + " entrant</div>" : "") + "</div></div>";
+    });
+    // entrants who won the entrants' prize from outside the overall top 10
+    plan.entrants.filter((x) => !plan.open.some((e) => e.address === x.address)).forEach((x) => {
+      rows.push('<div class="lb-row lb-entry wp-entonly' + (me && x.address === me.address ? " mine" : "") + '"><div class="rk">E' + x.rank + '</div><div class="names">' + entryNames({ username: x.name, pilot: x.pilot, lofi: x.lofi }) +
+        '</div><div class="wp-pts">' + x.points.toLocaleString("en-US") + ' <small>pts</small></div><div class="big wp-amt">' + esc(units(x.amount, dec)) + " <small>" + sym + "</small></div></div>");
+    });
+    $("prizeList").innerHTML = rows.length ? rows.join("") : '<div class="lb-empty"><div class="t">NO RUNS YET</div><p>Fly a run this week to take first place.</p></div>';
+    const st = $("prizeStatus");
+    st.className = "lb-status";
+    st.textContent = me && me.rank ? "You're #" + me.rank + " this week with " + me.points.toLocaleString("en-US") + " points." + (me.rank > 10 ? " Reach the top 10 to win." : "")
+      : S.token ? "Fly a run this week to get on the board." : "Connect your wallet to compete.";
+    $("prizeRule").innerHTML = "Your best run this week counts. Amounts update live until the week ends; then the admin pays the winners from the pool on <b>Sui mainnet</b>, to the same wallet address. " +
+      "Pool: " + esc(r.text.sponsor) + " " + sym + " · paid out so far: " + esc(r.text.totalPaid) + " " + sym +
+      ' · <a href="prize.html" target="_blank" rel="noopener">Add ' + sym + " to the pool ↗</a>";
+  }
+  async function enterPrize(r, btn) {
+    btn.disabled = true; btn.textContent = "Check your wallet…";
+    const st = $("prizeStatus");
+    try {
+      await root.SkimWallet.prizeEnter(r, S.address, r.entryFee);
+      st.textContent = "You're in! Your entry is on Sui mainnet."; st.className = "lb-status good";
+      setTimeout(() => openPrize(true), 1500);
+    } catch (e) {
+      st.textContent = e.message; st.className = "lb-status warn";
+      btn.disabled = false; btn.textContent = "Enter · " + units(r.entryFee, r.decimals) + " " + r.symbol;
+    }
+  }
+
   function renderBoard(r) {
     const podium = $("lbPodium"), list = $("lbList"), mine = r.me && r.me.rank ? r.me.username : null;
     podium.innerHTML = ""; list.innerHTML = "";
