@@ -255,8 +255,17 @@
     $("howZones").innerHTML = cfg.game.zones.map((z, k) => '<div class="zn" style="--zc:' + ZC[z.id] + '"><div class="zn-dot">' + (k + 1) + '</div><div class="zn-body"><div class="zn-n">' +
       esc(z.name) + ' <span class="zn-t">' + T.zoneMinutes(k) + ' min</span></div><div class="zn-d">' + esc(ZD[z.id] || "") + "</div></div></div>").join("");
     // Page 5: pilots are Mystic Yetis
-    $("howModes").innerHTML = '<div class="md" style="--pc:#9fd8ff"><div class="md-n">MYSTIC YETIS</div><ul><li>Hold a Mystic Yeti and it flies your rocket.</li>' +
-      "<li>Only its holder can fly it.</li><li>No Yeti? You fly the rocket on your own.</li></ul></div>";
+    $("howModes").innerHTML =
+      '<div class="md" style="--pc:#9fd8ff"><div class="md-n" style="color:#9fd8ff">MYSTIC YETIS</div><ul>' +
+      "<li><b>Connect</b> the wallet that holds your Mystic Yetis. Every Yeti in it shows up on the home screen, kiosk ones too.</li>" +
+      "<li><b>Pick one</b> and it rides your rocket, drawn from its own traits: fur, head gear, outfit and all. The 54 one-of-ones each have their own look.</li>" +
+      "<li><b>Lots of Yetis?</b> They sit in one row: swipe it, scroll it, or press <b>← →</b>. Your last pick is remembered.</li>" +
+      "<li><b>Only the holder</b> can fly a Yeti. Every run checks the wallet; sell or send one and it leaves your list.</li>" +
+      "<li>Yetis are read from <b>Sui mainnet</b>, same address, so keep your wallet on Testnet. No Yeti? You fly the rocket on your own.</li></ul></div>" +
+      '<div class="md" style="--pc:#ffcf4d"><div class="md-n" style="color:#ffcf4d">LOFI BADGE</div><ul>' +
+      "<li>Hold <b>LOFI</b> in the same wallet and a badge shows next to your name on the Ranks.</li>" +
+      '<li><span class="lofi-badge t-bronze">LOFI Bronze</span> 1,000+</li><li><span class="lofi-badge t-silver">LOFI Silver</span> 100,000+</li>' +
+      '<li><span class="lofi-badge t-gold">LOFI Gold</span> 1,000,000+</li><li><span class="lofi-badge t-whale">LOFI Whale</span> 10,000,000+</li></ul></div>';
     // Page 6: a sample streak, 4 days in, with the day-6 reward ahead
     $("howStreak").innerHTML = '<div class="hs-top">' + bigFlame(4, false) + '<div class="qs-big">4<span>DAY STREAK</span></div></div>' +
       '<div class="road">' + [4, 5, 6].map(d => '<div class="rd' + (d === 4 ? " lit" : "") + (d === 5 ? " today" : "") + (d === 6 ? " reward" : "") + '">' +

@@ -1027,3 +1027,4 @@ body.game-over #dist, body.game-over #distM, body.game-over #score { visibility:
 .lofi-badge.t-silver { background: #cfd6de; }
 .lofi-badge.t-gold { background: #ffcf4d; }
 .lofi-badge.t-whale { background: linear-gradient(90deg, #9fd8ff, #c9a7ff); }
+.md li .lofi-badge { margin: 0 6px 0 0; font-size: 10px; }
