@@ -186,20 +186,20 @@
       throw new Error(why(e, "The transaction didn't go through."));
     }
   }
-  const PRIZE_ERRORS = { 1: "That admin key belongs to another pool.", 2: "Paid entry is off this week.", 3: "The entry fee changed. Reload and try again.",
-    4: "You've already entered this week.", 5: "That week hasn't ended yet.", 6: "That week was already paid out.", 7: "At most 10 winners per prize.",
-    8: "The pool doesn't hold that much.", 9: "One of the entrants' winners didn't enter that week.", 10: "A winner is listed twice.",
-    11: "That week has entry fees, so it needs entrant winners.", 12: "The open prize needs at least one winner." };
+  const PRIZE_ERRORS = { 1: "That admin key belongs to another pool.", 2: "Prize mode is closed right now.", 3: "The run fee changed. Reload and try again.",
+    5: "That week hasn't ended yet.", 6: "That week was already paid out.", 7: "At most 10 winners per prize.",
+    8: "The pool doesn't hold that much.", 9: "One of the winners didn't buy a Prize run that week.", 10: "A winner is listed twice.",
+    12: "The prize needs at least one winner." };
   const P = (c) => c.package + "::prize::";
   const notEnough = (c, what) => (e) => { if (e.notEnough) throw new Error("This wallet doesn't hold enough " + (c.symbol || "LOFI") + " on Sui mainnet " + what + "."); throw e; };
-  // Pays this week's entry fee (raw units)
-  function prizeEnter(c, address, fee) {
+  // Buys one Prize mode run (the fee, raw units, goes to this week's prize). Returns the digest the game server checks.
+  function prizeBuyRun(c, address, fee) {
     return send(address, "mainnet", async (tx) => {
-      const coin = await coinOf(tx, address, c.coin, BigInt(fee), "mainnet").catch(notEnough(c, "to enter"));
-      tx.moveCall({ target: P(c) + "enter", typeArguments: [c.coin], arguments: [tx.object(c.pool), coin, tx.object.clock()] });
+      const coin = await coinOf(tx, address, c.coin, BigInt(fee), "mainnet").catch(notEnough(c, "for a Prize run"));
+      tx.moveCall({ target: P(c) + "buy_run", typeArguments: [c.coin], arguments: [tx.object(c.pool), coin, tx.object.clock()] });
     }, PRIZE_ERRORS);
   }
-  // Adds to the open prize (anyone)
+  // Adds to the sponsor part of the prize (anyone)
   function prizeDeposit(c, address, amount) {
     return send(address, "mainnet", async (tx) => {
       const coin = await coinOf(tx, address, c.coin, BigInt(amount), "mainnet").catch(notEnough(c, "for that deposit"));
@@ -215,15 +215,16 @@
     return (r.objects || []).map((o) => ({ id: o.objectId, pool: Cap.parse(o.content).pool }))
       .filter((x) => K.normalizeSuiAddress(x.pool) === K.normalizeSuiAddress(c.pool));
   }
-  function prizePayWeek(c, address, cap, week, open, openAmount, entrants) {
+  // Pays an ended week: `sponsorAmount` from the sponsor balance plus all of that week's run fees, split down `winners`
+  function prizePayWeek(c, address, cap, week, winners, sponsorAmount) {
     return send(address, "mainnet", (tx) => {
       tx.moveCall({ target: P(c) + "pay_week", typeArguments: [c.coin], arguments: [tx.object(cap), tx.object(c.pool), tx.pure.u64(week),
-        tx.pure.vector("address", open), tx.pure.u64(BigInt(openAmount)), tx.pure.vector("address", entrants), tx.object.clock()] });
+        tx.pure.vector("address", winners), tx.pure.u64(BigInt(sponsorAmount)), tx.object.clock()] });
     }, PRIZE_ERRORS);
   }
   function prizeSetFee(c, address, cap, fee) {
     return send(address, "mainnet", (tx) => {
-      tx.moveCall({ target: P(c) + "set_entry_fee", typeArguments: [c.coin], arguments: [tx.object(cap), tx.object(c.pool), tx.pure.u64(BigInt(fee))] });
+      tx.moveCall({ target: P(c) + "set_run_fee", typeArguments: [c.coin], arguments: [tx.object(cap), tx.object(c.pool), tx.pure.u64(BigInt(fee))] });
     }, PRIZE_ERRORS);
   }
   function prizeWithdraw(c, address, cap, amount) {
@@ -257,5 +258,5 @@
   }
 
   root.SkimWallet = { installed, wallets, connect, disconnect, signMessage, submitRun, topPilots,
-    prizeEnter, prizeDeposit, prizeAdminCaps, prizePayWeek, prizeSetFee, prizeWithdraw, prizeSetup };
+    prizeBuyRun, prizeDeposit, prizeAdminCaps, prizePayWeek, prizeSetFee, prizeWithdraw, prizeSetup };
 })(typeof self !== "undefined" ? self : this);

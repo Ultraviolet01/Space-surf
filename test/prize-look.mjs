@@ -8,10 +8,15 @@ const OUT = process.env.OUT || "/tmp";
 const wallet = testWallet("look-" + Date.now());
 const traits = { "Rarity Tier": "Tier 4", "Accessories": "Sui Basketball Jersey", "Head Gear": "Cowboy Hat", "Eyes": "Normal", "Mouth": "Blue Yelling", "Face Pads": "Pink", "Fur": "Tie Dye" };
 const lofi = { holdings: async (a) => (a === wallet.address ? { yetis: [{ id: "0x1", number: 4526, name: "Mystic Yeti #4526", traits }], lofi: 0, tier: null } : { yetis: [], lofi: 0, tier: null }) };
-const E9 = 1_000_000_000n;
-let entrants = [];
-const prize = { async state(week) { return { week, sponsor: String(48_250n * E9), entryFee: String(250n * E9), fees: String(BigInt(entrants.length) * 250n * E9), entrants,
-  totalDeposited: String(60_000n * E9), totalPaid: String(11_750n * E9), paid: false }; } };
+const E9 = 1_000_000_000n, FEE = 250n * E9;
+const week = Math.floor((Math.floor(Date.now() / 86400000) + 3) / 7);
+const paid = new Map();   // digest -> player: the stand-in chain's Prize runs
+const digest = (i) => "Dg" + String(i).padStart(4, "0").replace(/\d/g, (d) => "ABCDEFGHJK"[d]) + "x".repeat(38);
+const prize = {
+  async state(w) { const players = [...new Set(paid.values())]; return { week: w, sponsor: String(48_250n * E9), runFee: String(FEE), fees: String(BigInt(paid.size) * FEE), runs: paid.size, players,
+    totalDeposited: String(60_000n * E9), totalPaid: String(11_750n * E9), paid: false }; },
+  async runPayment(d, player) { if (!paid.has(d)) paid.set(d, player); return paid.get(d) === player ? { week, fee: String(FEE), run: 1 } : null; },
+};
 const server = await startDev({ port: 3196, lofi, prize, env: { SUI_NETWORK: "testnet", PRIZE_PACKAGE: "0x" + "c3".repeat(32), PRIZE_POOL: "0x" + "d4".repeat(32) } });
 // A few pilots fly this week through the real API (run time must really pass, so each run is short)
 const base = "http://localhost:3196/api";
@@ -24,14 +29,15 @@ async function pilot(w, name) {
 }
 const names = ["Nova_K", "YetiRider", "Comet99", "SnowDrift", "LofiLoop", "Astra", "Pebble", "Zed_X", "Moonwalk", "Rocketeer", "Frosty", "Orbit7"];
 const crew = names.map((n) => [testWallet("pz-" + n), n]);
-const runs = await Promise.all([...crew, [wallet, "You_Pilot"]].map(async ([w, n], i) => {
+// Everyone flies a Free run; most also buy a Prize run (two for some)
+const runs = (await Promise.all([...crew, [wallet, "You_Pilot"]].map(async ([w, n], i) => {
   const t = await pilot(w, n);
-  const { runId } = await post("/run/start", { pilot: i % 3 ? "rocket" : "rocket" }, t);
-  return { t, runId, i };
-}));
+  const out = [{ t, i, runId: (await post("/run/start", { pilot: "rocket" }, t)).runId }];
+  if (i % 4 !== 3) out.push({ t, i, prize: true, runId: (await post("/run/start", { pilot: "rocket", mode: "prize", payment: digest(i) }, t)).runId });
+  return out;
+}))).flat();
 await new Promise((r) => setTimeout(r, 6500));
-for (const { t, runId, i } of runs) await post("/run/finish", { runId, meters: i === 12 ? 61 : 110 - i * 7, durationMs: 6000, nearMisses: i === 12 ? 4 : 12 - (i % 5) }, t);
-entrants = [crew[1][0].address, crew[4][0].address, crew[11][0].address, wallet.address];
+for (const { t, runId, i, prize: pz } of runs) await post("/run/finish", { runId, meters: i === 12 ? 61 : (pz ? 104 - ((i * 5) % 40) : 110 - i * 7), durationMs: 6000, nearMisses: i === 12 ? 4 : 12 - (i % 5) }, t);
 const browser = await chromium.launch({ executablePath: process.env.CHROME || undefined, args: ["--use-gl=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
 const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 2 });
 page.on("pageerror", (e) => console.log("pageerror", e.message));
@@ -50,9 +56,28 @@ await page.addInitScript(({ address, pub }) => {
 await page.goto("http://localhost:3196/", { waitUntil: "load" });
 await page.waitForSelector("#playBtn"); await page.waitForTimeout(800);
 await page.click("#pilotChip"); await page.waitForTimeout(2500);
+// Home in Prize mode
+await page.click('.mode-opt[data-mode="prize"]'); await page.waitForTimeout(1200);
+await page.screenshot({ path: OUT + "/home-prize.png" });
+// Ranks: the two weekly boards
+await page.click("#lbBtn"); await page.waitForSelector("#lbList .lb-entry, .pod", { timeout: 15000 }); await page.waitForTimeout(600);
+await page.screenshot({ path: OUT + "/ranks-prize.png" });
+await page.click('#lbTabs [data-tab="free"]'); await page.waitForTimeout(1500);
+await page.screenshot({ path: OUT + "/ranks-free.png" });
+await page.click("#lbBack");
 await page.click("#prizeBtn"); await page.waitForSelector(".wp-open", { timeout: 15000 }); await page.waitForTimeout(800);
 await page.screenshot({ path: OUT + "/prize-desktop.png", fullPage: true });
-await page.setViewportSize({ width: 390, height: 844 }); await page.waitForTimeout(600);
+// A Prize run: the wallet's payment is stood in (its digest is one the stand-in chain knows)
+await page.click("#prizeBack");
+await page.evaluate((d) => { window.SkimWallet.prizeBuyRun = async () => ({ digest: d }); }, digest(99));
+paid.set(digest(99), wallet.address);
+await page.click("#playBtn"); await page.waitForTimeout(3500);
+await page.screenshot({ path: OUT + "/ready-prize.png" });
+console.log("ready:", await page.evaluate(() => document.getElementById("msg").innerText.replace(/\s+/g, " ").slice(0, 200)));
+await page.setViewportSize({ width: 390, height: 844 });
+await page.evaluate(() => document.getElementById("hudMenuBtn").click()); await page.waitForTimeout(800);
+await page.screenshot({ path: OUT + "/home-prize-phone.png" });
+await page.click("#prizeBtn"); await page.waitForSelector(".wp-open", { timeout: 15000 }); await page.waitForTimeout(800);
 await page.screenshot({ path: OUT + "/prize-phone.png", fullPage: true });
 const p2 = await browser.newPage({ viewport: { width: 1100, height: 900 } });
 await p2.route(/fonts\.(googleapis|gstatic)\.com/, (r) => r.abort());

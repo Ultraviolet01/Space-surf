@@ -6,6 +6,7 @@
   const cfg = root.SkimConfig, T = root.SkimTraits, Art = root.SkimArt, Looks = root.SkimLooks, Demo = root.SkimDemo;
   const $ = id => document.getElementById(id);
   const BEST_KEY = "skimlarkBest", PILOT_KEY = "skimlarkPilot", NAME_KEY = "skimlarkName", TOKEN_KEY = "skimlarkToken", ADDR_KEY = "skimlarkAddr", CHAIN_NAME_KEY = "skimlarkChainName";
+  const MODE_KEY = "skimlarkMode", PAY_KEY = "skimlarkPrizePay";
   // Touch screen: a coarse pointer, or touch support without a mouse/trackpad as the main pointer (some phones and
   // in-app browsers don't report a coarse pointer).
   const isTouch = !!window.matchMedia && (matchMedia("(pointer: coarse)").matches ||
@@ -28,6 +29,12 @@
     lastRun: null,          // the finished run, for the run card
     yetis: [],              // the wallet's Mystic Yetis on Sui mainnet: [{ number, name, pilot }]; each one is a pilot only this wallet can fly
     tier: null,             // the wallet's LOFI holder tier
+    gameMode: "free",       // the home screen's mode: "free" (quests, streak, banked lives) or "prize" (pay per run, weekly LOFI prize)
+    runMode: "free",        // the mode of the run screen that's up
+    prize: null,            // GET /api/prize (the pool, the run fee, this week's prize)
+    prizePay: null,         // the paid run's transaction digest, for /run/start
+    buying: false,
+    lbTab: "free",          // the Ranks tab: "free" or "prize" (this week) or "all" (all time, on Sui)
   };
   // ---------- Lofi the Yeti: Mystic Yeti pilots ----------
   const YETI_RE = /^yeti(\d+)$/, YETI_COLOR = "#9fd8ff";
@@ -132,21 +139,25 @@
     S.token = store.get(TOKEN_KEY) || null;
     S.address = store.get(ADDR_KEY) || null;
     if (S.token && !/^0x[0-9a-f]{64}$/.test(S.address || "")) { S.token = null; S.name = null; S.address = null; store.del(TOKEN_KEY); store.del(NAME_KEY); store.del(ADDR_KEY); }   // an old (pre-Sui) session: connect a Sui wallet instead
-    game = root.SkimGame.init({ onReady, onStart, onEnd, onRetry: playAgain });
+    game = root.SkimGame.init({ onReady, onStart, onEnd, onRetry: playAgain, canStart });
     buildPilotPicker();
     applyPilot();
     loadAccount();
     loadHolder();
     $("playBtn").onclick = play;
+    S.gameMode = store.get(MODE_KEY) === "prize" ? "prize" : "free";
+    document.querySelectorAll("#modeSwitch .mode-opt").forEach(b => { b.onclick = () => setMode(b.dataset.mode); });
+    document.querySelectorAll("#lbTabs button").forEach(b => { b.onclick = () => openLeaderboard(b.dataset.tab); });
+    loadPrizeInfo();
     $("pilotChip").onclick = () => (S.token ? openPilotName() : connectWallet());
-    $("lbBtn").onclick = openLeaderboard;
+    $("lbBtn").onclick = () => openLeaderboard(S.gameMode);
     $("howBtn").onclick = openHow;
     $("howBack").onclick = () => show("menuPanel");
     $("lbBack").onclick = () => show("menuPanel");
     $("prizeBtn").onclick = () => openPrize();
     $("prizeBack").onclick = () => show("menuPanel");
     $("prizeRefresh").onclick = () => openPrize(true);
-    $("lbRefresh").onclick = openLeaderboard;
+    $("lbRefresh").onclick = () => openLeaderboard(S.lbTab);
     $("questBtn").onclick = openQuests;
     $("questBack").onclick = () => show("menuPanel");
     $("questRefresh").onclick = openQuests;
@@ -173,7 +184,7 @@
     $("cardBtn").onclick = openCard;
     $("againBtn").onclick = playAgain;
     $("endHomeBtn").onclick = backToMenu;
-    $("endLbBtn").onclick = () => { backToMenu(); openLeaderboard(); };
+    $("endLbBtn").onclick = () => { const t = S.runMode; backToMenu(); openLeaderboard(t); };
     window.addEventListener("keydown", e => {
       if (e.code === "KeyR" && !e.repeat && game.state === "dead" && !document.querySelector(".panel.show") && e.target.tagName !== "INPUT") playAgain();
     });
@@ -268,9 +279,13 @@
       "<li>Yetis are read from <b>Sui mainnet</b>, same address, so keep your wallet on Testnet. No Yeti? You fly the rocket on your own.</li></ul></div>" +
       '<div class="md" style="--pc:#ffcf4d"><div class="md-n" style="color:#ffcf4d">LOFI BADGE</div><ul>' +
       "<li>Hold <b>LOFI</b> in the same wallet and a badge shows next to your name on the Ranks.</li>" +
-      "<li><b>Weekly prize:</b> this week's top 10 share a LOFI prize from the pool (tap <b>Prize</b>). Free for everyone; an optional paid entry adds an entrants-only prize.</li>" +
       '<li><span class="lofi-badge t-bronze">LOFI Bronze</span> 1,000+</li><li><span class="lofi-badge t-silver">LOFI Silver</span> 100,000+</li>' +
-      '<li><span class="lofi-badge t-gold">LOFI Gold</span> 1,000,000+</li><li><span class="lofi-badge t-whale">LOFI Whale</span> 10,000,000+</li></ul></div>';
+      '<li><span class="lofi-badge t-gold">LOFI Gold</span> 1,000,000+</li><li><span class="lofi-badge t-whale">LOFI Whale</span> 10,000,000+</li></ul></div>' +
+      '<div class="md" style="--pc:#c9a7ff"><div class="md-n" style="color:#c9a7ff">TWO MODES</div><ul>' +
+      "<li><b>Free:</b> quests, badges, your streak and banked streak lives. On the Free weekly board and the all-time Ranks.</li>" +
+      "<li><b>Prize:</b> each run costs a small <b>LOFI</b> fee on Sui mainnet, and every fee goes into this week's prize. Plain runs: no streak lives, no quests.</li>" +
+      "<li>Your best Prize run this week counts. The <b>top 10</b> of the Prize board share the prize (sponsors' part plus all the fees): 30 · 20 · 12 · 8 · 6 · 6 · 5 · 5 · 4 · 4%.</li>" +
+      "<li>Pick the mode above <b>PLAY</b>. <b>Ranks</b> has a tab for each weekly board; <b>Prize</b> shows the pot and who's winning.</li></ul></div>";
     // Page 6: a sample streak, 4 days in, with the day-6 reward ahead
     $("howStreak").innerHTML = '<div class="hs-top">' + bigFlame(4, false) + '<div class="qs-big">4<span>DAY STREAK</span></div></div>' +
       '<div class="road">' + [4, 5, 6].map(d => '<div class="rd' + (d === 4 ? " lit" : "") + (d === 5 ? " today" : "") + (d === 6 ? " reward" : "") + '">' +
@@ -428,19 +443,111 @@
     $("keyHint").textContent = (S.token ? "SPACE to play" : "SPACE to connect & play") + "  ·  ← → pilot  ·  F full screen";
     document.querySelector("#playBtn .play-label").textContent = S.token ? "PLAY" : "CONNECT & PLAY";
     $("playBtn").classList.toggle("needs-wallet", !S.token);
+    renderMode();
     placeHero();
   }
   // On tall screens, place the home screen rocket in the gap between PLAY and the bottom buttons
   function placeHero() {
     if (!game || innerWidth >= innerHeight) { game && game.setHeroScreenY(null); return; }
-    const top = $("playBtn").getBoundingClientRect().bottom, bottom = document.querySelector(".home-bottom").getBoundingClientRect().top;
+    const note = $("playNote").getBoundingClientRect(), top = Math.max($("playBtn").getBoundingClientRect().bottom, note.height ? note.bottom : 0), bottom = document.querySelector(".home-bottom").getBoundingClientRect().top;
     game.setHeroScreenY(bottom > top ? ((top + bottom) / 2) / innerHeight : null);
+  }
+
+  // ---------- Free and Prize modes ----------
+  // Free: quests, the streak and banked lives, on the Free weekly board and the all-time Ranks. Prize: each run costs a
+  // small LOFI fee on Sui mainnet (it goes into this week's prize); plain runs, on the Prize weekly board, whose top 10
+  // share the prize.
+  function setMode(m) {
+    S.gameMode = m === "prize" ? "prize" : "free";
+    store.set(MODE_KEY, S.gameMode);
+    if (S.gameMode === "prize") loadPrizeInfo();
+    refreshHome();
+  }
+  const prizeFee = () => (S.prize && S.prize.enabled ? units(S.prize.runFee, S.prize.decimals) + " " + S.prize.symbol : "");
+  function renderMode() {
+    const prize = S.gameMode === "prize", P = S.prize, ready = !!(P && P.enabled && P.open);
+    document.querySelectorAll("#modeSwitch .mode-opt").forEach(b => {
+      const on = b.dataset.mode === S.gameMode;
+      b.classList.toggle("on", on); b.setAttribute("aria-checked", on ? "true" : "false");
+    });
+    $("modePrizeSub").textContent = ready ? units(P.plan.total, P.decimals) + " " + P.symbol + " this week" : P && !P.enabled ? "Coming soon" : "Weekly LOFI prize";
+    $("playBtn").classList.toggle("prize", prize);
+    const pay = prize && readPay();
+    $("playSub").textContent = !prize || !S.token ? "" : !ready ? (P ? "closed" : "") : pay ? "paid run ready" : prizeFee() + " per run";
+    if (prize && S.token) document.querySelector("#playBtn .play-label").textContent = S.buying ? "CHECK YOUR WALLET" : "PLAY PRIZE";
+    $("playNote").textContent = !prize ? "" : P && !P.enabled ? "Prize mode opens soon: a weekly LOFI prize for the best paid runs."
+      : P && !P.open ? "Prize mode is closed right now." : "Every fee goes into the weekly prize · top 10 win";
+  }
+  async function loadPrizeInfo(fresh) {
+    try { S.prize = await apiCall("/prize" + (fresh ? "?fresh=1" : ""), null, S.token); }
+    catch (e) { if (!S.prize) S.prize = null; }
+    if ($("menuPanel").classList.contains("show")) refreshHome();
+    return S.prize;
+  }
+  // A paid run that hasn't flown yet (the wallet paid, then the page closed or the server was busy): flown next, free
+  function readPay() {
+    try { const v = JSON.parse(store.get(PAY_KEY) || "null"); return v && v.address === S.address && v.digest ? v : null; } catch (e) { return null; }
+  }
+  function clearPay() { store.del(PAY_KEY); S.prizePay = null; }
+  // Pays one run's fee from the wallet (or picks up an unflown paid run); resolves to the payment's digest
+  async function buyPrizeRun(say) {
+    const old = readPay();
+    if (old) return old.digest;
+    const P = await loadPrizeInfo(true);
+    if (!P || !P.enabled) throw new Error("Prize mode isn't open yet");
+    if (!P.open) throw new Error("Prize mode is closed right now");
+    say("Approve " + prizeFee() + " in your wallet (Sui mainnet)...");
+    const r = await root.SkimWallet.prizeBuyRun(P, S.address, P.runFee);
+    store.set(PAY_KEY, JSON.stringify({ digest: r.digest, address: S.address, week: P.week, at: Date.now() }));
+    return r.digest;
+  }
+  async function playPrize() {
+    if (S.buying) return;
+    if (!S.name) { openPilotName(); return; }
+    S.buying = true; refreshHome();
+    const note = $("playNote");
+    try {
+      const digest = await buyPrizeRun(t => { note.textContent = t; });
+      S.buying = false;
+      if (!$("menuPanel").classList.contains("show")) return;
+      S.runMode = "prize"; S.prizePay = digest; S.mode = "play";
+      applyPilot();
+      show(null);
+      if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+      game.toReady();
+    } catch (e) {
+      S.buying = false; refreshHome();
+      note.textContent = e.message; note.classList.add("warn");
+      setTimeout(() => note.classList.remove("warn"), 4000);
+    }
+  }
+  // PLAY AGAIN after a Prize run: the next run's fee first
+  async function againPrize() {
+    if (S.buying) return;
+    S.buying = true;
+    try {
+      const digest = await buyPrizeRun(t => goStatus([t, "wait"]));
+      S.buying = false;
+      if (game.state !== "dead") return;
+      closeCard(); showEndBar(false);
+      S.prizePay = digest; S.autoStart = true;
+      game.toReady();
+    } catch (e) { S.buying = false; goStatus([e.message, "warn"]); }
+  }
+  // A Prize run takes off only once the server has checked its payment (a tap retries the check)
+  function canStart() {
+    if (S.runMode !== "prize" || S.runId) return true;
+    if (!S.sessionPending && S.prizePay) requestSession();
+    return false;
   }
 
   // ---------- A run ----------
   function play() {
     // Every run is saved on-chain, so a wallet is connected first (PLAY connects, then flies)
     if (!S.token) { connectWallet().then(() => { if (S.token && $("menuPanel").classList.contains("show")) play(); }); return; }
+    if (S.gameMode === "prize") { playPrize(); return; }
+    S.runMode = "free";
+    S.prizePay = null;
     S.mode = "play";
     applyPilot();
     show(null);
@@ -464,7 +571,7 @@
   }
 
   function onReady() {
-    S.bankLives = Demo.lives();
+    S.bankLives = S.runMode === "prize" ? 0 : Demo.lives();   // Prize mode is plain: no banked streak lives
     game.configure({ bestToBeat: readNum(BEST_KEY), bankLives: S.bankLives });
     showEndBar(false);
     closeCard();
@@ -477,8 +584,10 @@
   }
   function renderReady() {
     const p = pilotInfo(S.pilot);
-    setMsg("READY, " + p.name, [
-      "Best score on this device: " + readNum(BEST_KEY).toLocaleString() + " pts",
+    const prize = S.runMode === "prize";
+    setMsg((prize ? "PRIZE RUN, " : "READY, ") + p.name, [
+      prize ? ["Prize mode: your best paid run this week counts for the LOFI prize. No streak lives, no quests", "good"]
+        : "Best score on this device: " + readNum(BEST_KEY).toLocaleString() + " pts",
       S.bankLives ? ["Streak lives: " + S.bankLives + " banked. Used after your Stardust lives run out", "good"] : "",
       S.runStatus.text ? [S.runStatus.text, S.runStatus.kind] : "",
       controlsText(),
@@ -497,20 +606,25 @@
       autoStartIfWaiting();
       return;
     }
-    S.runStatus = { text: "Checking in with the Ranks...", kind: "" };
+    const prize = S.runMode === "prize";
+    S.runStatus = { text: prize ? "Checking your run fee on Sui mainnet..." : "Checking in with the Ranks...", kind: "" };
     renderReady();
-    const call = apiCall("/run/start", { pilot: S.pilot }, S.token);
+    const call = apiCall("/run/start", prize ? { pilot: S.pilot, mode: "prize", payment: S.prizePay } : { pilot: S.pilot }, S.token);
     S.sessionWait = { req, promise: call.then(r => r.runId, () => null) };
+    S.sessionPending = true;
     try {
       const r = await call;
       if (req !== S.sessionReq) return;
       if (S.startedReq !== req) S.runId = r.runId;   // (already flying: that run takes this session, see onStart)
-      S.runStatus = { text: "This run counts for the Ranks as " + S.name, kind: "good" };
+      S.runStatus = { text: prize ? "Paid. This run counts for this week's Prize board as " + S.name : "This run counts for the Ranks as " + S.name, kind: "good" };
     } catch (e) {
       if (req !== S.sessionReq) return;
       if (e.status === 401) { S.token = null; store.del(TOKEN_KEY); }
-      S.runStatus = { text: "This run won't be on the Ranks (" + e.message + ")", kind: "warn" };
-    }
+      if (prize && e.status === 409 && /already flown/i.test(e.message)) clearPay();
+      // A paid run doesn't take off without its session: tapping asks again (canStart)
+      S.runStatus = prize ? { text: e.message + (e.status === 409 ? ". Go Home to buy a new run" : ". Tap to try again"), kind: "warn" }
+        : { text: "This run won't be on the Ranks (" + e.message + ")", kind: "warn" };
+    } finally { if (req === S.sessionReq) S.sessionPending = false; }
     if (game.state === "ready") renderReady();
     autoStartIfWaiting();
   }
@@ -535,7 +649,7 @@
     if (S.activeRunId || S.activeWait) runSession().then(id => (id ? apiCall("/run/fly", { runId: id }, S.token) : null)).catch(() => null);
     stopReveal();
     renderQuestStrip();
-    startLiveQuests();
+    if (S.runMode !== "prize") startLiveQuests();
   }
   // The run's session id: known at the start, or still on its way from the server (the run waits for it)
   function runSession() {
@@ -550,12 +664,17 @@
     const prevBest = readNum(BEST_KEY), value = result.score;
     store.set(BEST_KEY, String(Math.max(prevBest, value)));
     gameOver(result, value, prevBest);
-    // Quests, badges, the streak and streak lives: the same rules as ever, kept on this device
-    const q = Demo.finish(result);
-    if (q.badges.length) revealBadges(q.badges);
-    if (q.livesEarned) revealBadges([{ lives: q.livesEarned, day: q.streakDay }]);
-    S.quests = Demo.view();
-    goNotes(questLines(q));
+    const prize = S.runMode === "prize";
+    $("againLabel").textContent = prize ? "AGAIN · " + (prizeFee() || "PAID") : "PLAY AGAIN";
+    // Quests, badges, the streak and streak lives: Free mode only, kept on this device
+    if (prize) goNotes([]);
+    else {
+      const q = Demo.finish(result);
+      if (q.badges.length) revealBadges(q.badges);
+      if (q.livesEarned) revealBadges([{ lives: q.livesEarned, day: q.streakDay }]);
+      S.quests = Demo.view();
+      goNotes(questLines(q));
+    }
     renderGoQuests();
     renderQuestStrip();
     const run = S.runCounter;
@@ -573,6 +692,14 @@
           livesUsed: result.livesUsed || 0, bankLivesUsed: result.bankLivesUsed || 0 }, S.token);
       })
       .then(r => {
+        if (r.mode === "prize") {
+          clearPay();
+          if (!live()) return;
+          goStatus(r.status === "validated"
+            ? ["Prize board: " + r.points.toLocaleString() + " pts" + (r.rank ? ", rank " + r.rank + " this week" : ""), "good", r.rank]
+            : ["Not counted: " + (r.reason || r.status), "warn"]);
+          return;
+        }
         if (r.best > 0) store.set(BEST_KEY, String(Math.max(readNum(BEST_KEY), r.best)));
         if (r.quests && r.quests.rec) { Demo.sync(r.quests.rec); S.quests = Demo.view(); S.bankLives = Demo.lives(); renderGoQuests(); renderQuestStrip(); }   // the account's saved record is the truth
         if (!live()) return;
@@ -708,7 +835,7 @@
   // Today's quests on the game over card 
   function renderGoQuests() {
     const box = $("goQuests"), r = S.quests;
-    if (!r || S.mode !== "play") { box.innerHTML = ""; box.style.display = "none"; return; }
+    if (!r || S.mode !== "play" || S.runMode === "prize") { box.innerHTML = ""; box.style.display = "none"; return; }
     box.style.display = "";
     box.innerHTML = '<div class="go-qh">TODAY\'S QUESTS <b>' + r.daily.filter(q => q.done).length + "/3</b></div>" + r.daily.map(q =>
       '<div class="go-q' + (q.done ? " done" : "") + '" style="--c:' + q.badge.color + '">' + badgeIcon(q.badge, q.done ? Math.max(0, q.badge.tier) : -1, "mini") +
@@ -728,7 +855,7 @@
   }
 
   function autoStartIfWaiting() {
-    if (S.autoStart && game.state === "ready") { S.autoStart = false; game.start(); }
+    if (S.autoStart && game.state === "ready" && (S.runMode !== "prize" || S.runId)) { S.autoStart = false; game.start(); }
   }
 
 
@@ -832,6 +959,7 @@
   }
   function playAgain() {
     if (game.state !== "dead" || performance.now() - (S.crashedAt || 0) < 600) return;   // no accidental restarts
+    if (S.runMode === "prize") { againPrize(); return; }
     closeCard();
     showEndBar(false);
     // A ranked run needs its run session from the server first; start as soon as it's settled
@@ -1049,71 +1177,46 @@
   }
   function renderPrize(r) {
     if (!r.enabled) {
-      $("prizeTop").innerHTML = '<div class="lb-empty"><div class="t">COMING SOON</div><p>A weekly LOFI prize pool for the top 10 pilots is on its way.</p></div>';
+      $("prizeTop").innerHTML = '<div class="lb-empty"><div class="t">COMING SOON</div><p>Prize mode is on its way: pay a little LOFI per run, and the week\'s top 10 Prize pilots share the pool.</p></div>';
       $("prizeList").innerHTML = "";
       return;
     }
+    S.prize = r;
     const sym = esc(r.symbol), dec = r.decimals, plan = r.plan;
-    const fee = BigInt(r.entryFee || 0);
-    $("prizeSub").textContent = "WEEK " + r.week + " · " + r.symbol + " ON SUI";
+    $("prizeSub").textContent = "WEEK " + r.week + " · PRIZE MODE · " + r.symbol + " ON SUI";
     $("prizeTop").innerHTML =
-      '<div class="wp-card wp-open"><div class="wp-k">THIS WEEK\'S PRIZE</div><div class="wp-v">' + esc(units(plan.openAmount === "0" ? 0 : plan.openAmount, dec)) + " <small>" + sym + "</small></div>" +
-        '<div class="wp-d">Shared by this week\'s <b>top 10</b>: 30 · 20 · 12 · 8 · 6 · 6 · 5 · 5 · 4 · 4%</div></div>' +
-      '<div class="wp-card"><div class="wp-k">ENDS IN</div><div class="wp-v" id="prizeEnds">' + esc(until(r.endsAt)) + '</div><div class="wp-d">Monday 00:00 UTC · ' + r.players + " pilot" + (r.players === 1 ? "" : "s") + " this week</div></div>";
+      '<div class="wp-card wp-open"><div class="wp-k">THIS WEEK\'S PRIZE</div><div class="wp-v">' + esc(units(plan.total, dec)) + " <small>" + sym + "</small></div>" +
+        '<div class="wp-d">' + esc(units(plan.sponsorAmount, dec)) + " from sponsors + " + esc(units(plan.feesAmount, dec)) + " in run fees · top 10: 30 · 20 · 12 · 8 · 6 · 6 · 5 · 5 · 4 · 4%</div></div>" +
+      '<div class="wp-card"><div class="wp-k">ENDS IN</div><div class="wp-v" id="prizeEnds">' + esc(until(r.endsAt)) + '</div><div class="wp-d">Monday 00:00 UTC · ' +
+        plan.runs + " run" + (plan.runs === 1 ? "" : "s") + " by " + plan.players + " pilot" + (plan.players === 1 ? "" : "s") + "</div></div>" +
+      '<div class="wp-card wp-ent"><div><div class="wp-k">RUN FEE</div><div class="wp-v">' + (r.open ? esc(units(r.runFee, dec)) + " <small>" + sym + "</small>" : "Closed") + "</div>" +
+        '<div class="wp-d">' + (r.open ? "Every fee goes into this week\'s prize. Fly as many Prize runs as you like: your best one counts." : "Prize mode is closed right now.") + "</div></div>" +
+        (r.open ? '<button id="prizePlayBtn">' + (S.token ? "Play Prize mode" : "Connect to play") + "</button>" : "") + "</div>";
+    const btn = $("prizePlayBtn");
+    if (btn) btn.onclick = () => (S.token ? flyFrom("prize")() : connectWallet());
     const me = r.me;
-    let entry = "";
-    if (fee > 0n) {
-      const action = !S.token ? '<button id="prizeEnterBtn">Connect to enter</button>'
-        : me && me.entered ? '<span class="wp-in">YOU\'RE IN ✓</span>'
-        : '<button id="prizeEnterBtn">Enter · ' + esc(units(r.entryFee, dec)) + " " + sym + "</button>";
-      entry = '<div class="wp-card wp-ent"><div><div class="wp-k">ENTRANTS\' PRIZE</div><div class="wp-v">' + esc(units(plan.entrantsAmount, dec)) + " <small>" + sym + "</small></div>" +
-        '<div class="wp-d">Every entry fee this week, shared by the top 10 entrants · ' + plan.entrantCount + " entered. Optional: the prize above is free for everyone.</div></div>" + action + "</div>";
-    }
-    $("prizeTop").insertAdjacentHTML("beforeend", entry);   // spans the whole row under the two cards above
-    const btn = $("prizeEnterBtn");
-    if (btn) btn.onclick = () => (S.token ? enterPrize(r, btn) : connectWallet());
-    const rows = plan.open.map((e) => {
-      const mine = me && e.address === me.address;
-      const ent = plan.entrants.find((x) => x.address === e.address);
-      return '<div class="lb-row lb-entry' + (mine ? " mine" : "") + '"><div class="rk">' + e.rank + '</div><div class="names">' + entryNames({ username: e.name, pilot: e.pilot, lofi: e.lofi }) + "</div>" +
-        '<div class="wp-pts">' + e.points.toLocaleString("en-US") + ' <small>pts</small></div><div class="big wp-amt">' + esc(units(e.amount, dec)) + " <small>" + sym + "</small>" +
-        (ent ? '<div class="wp-plus">+' + esc(units(ent.amount, dec)) + " entrant</div>" : "") + "</div></div>";
-    });
-    // entrants who won the entrants' prize from outside the overall top 10
-    plan.entrants.filter((x) => !plan.open.some((e) => e.address === x.address)).forEach((x) => {
-      rows.push('<div class="lb-row lb-entry wp-entonly' + (me && x.address === me.address ? " mine" : "") + '"><div class="rk">E' + x.rank + '</div><div class="names">' + entryNames({ username: x.name, pilot: x.pilot, lofi: x.lofi }) +
-        '</div><div class="wp-pts">' + x.points.toLocaleString("en-US") + ' <small>pts</small></div><div class="big wp-amt">' + esc(units(x.amount, dec)) + " <small>" + sym + "</small></div></div>");
-    });
-    $("prizeList").innerHTML = rows.length ? rows.join("") : '<div class="lb-empty"><div class="t">NO RUNS YET</div><p>Fly a run this week to take first place.</p></div>';
+    const rows = plan.winners.map((e) =>
+      '<div class="lb-row lb-entry' + (me && e.address === me.address ? " mine" : "") + '"><div class="rk">' + e.rank + '</div><div class="names">' + entryNames({ username: e.name, pilot: e.pilot, lofi: e.lofi }) + "</div>" +
+        '<div class="wp-pts">' + e.points.toLocaleString("en-US") + ' <small>pts</small></div><div class="big wp-amt">' + esc(units(e.amount, dec)) + " <small>" + sym + "</small></div></div>");
+    $("prizeList").innerHTML = rows.length ? rows.join("") : '<div class="lb-empty"><div class="t">NO PRIZE RUNS YET</div><p>Fly a Prize run this week to take first place.</p></div>';
     const st = $("prizeStatus");
     st.className = "lb-status";
-    st.textContent = me && me.rank ? "You're #" + me.rank + " this week with " + me.points.toLocaleString("en-US") + " points." + (me.rank > 10 ? " Reach the top 10 to win." : "")
-      : S.token ? "Fly a run this week to get on the board." : "Connect your wallet to compete.";
-    $("prizeRule").innerHTML = "Your best run this week counts. Amounts update live until the week ends; then the admin pays the winners from the pool on <b>Sui mainnet</b>, to the same wallet address. " +
-      "Pool: " + esc(r.text.sponsor) + " " + sym + " · paid out so far: " + esc(r.text.totalPaid) + " " + sym +
-      ' · <a href="prize.html" target="_blank" rel="noopener">Add ' + sym + " to the pool ↗</a>";
-  }
-  async function enterPrize(r, btn) {
-    btn.disabled = true; btn.textContent = "Check your wallet…";
-    const st = $("prizeStatus");
-    try {
-      await root.SkimWallet.prizeEnter(r, S.address, r.entryFee);
-      st.textContent = "You're in! Your entry is on Sui mainnet."; st.className = "lb-status good";
-      setTimeout(() => openPrize(true), 1500);
-    } catch (e) {
-      st.textContent = e.message; st.className = "lb-status warn";
-      btn.disabled = false; btn.textContent = "Enter · " + units(r.entryFee, r.decimals) + " " + r.symbol;
-    }
+    st.textContent = me && me.rank ? "You're #" + me.rank + " on this week's Prize board with " + me.points.toLocaleString("en-US") + " points." + (me.rank > 10 ? " Reach the top 10 to win." : "")
+      : S.token ? "Fly a Prize run this week to get on the board." : "Connect your wallet to compete.";
+    $("prizeRule").innerHTML = "Only Prize mode runs count here (Free mode has its own board). When the week ends the admin pays the winners from the pool on <b>Sui mainnet</b>, to the wallet that flew. " +
+      "Sponsor pool: " + esc(r.text.sponsor) + " " + sym + " · paid out so far: " + esc(r.text.totalPaid) + " " + sym +
+      ' · <a href="prize.html" target="_blank" rel="noopener">Sponsor the pool ↗</a>';
   }
 
-  function renderBoard(r) {
+  function renderBoard(r, mode) {
     const podium = $("lbPodium"), list = $("lbList"), mine = r.me && r.me.rank ? r.me.username : null;
     podium.innerHTML = ""; list.innerHTML = "";
     if (!r.entries.length) {
-      list.innerHTML = '<div class="lb-empty"><div class="t">No pilots yet</div><p>Set a pilot name, fly a run and take the top spot.</p></div>';
+      list.innerHTML = '<div class="lb-empty"><div class="t">No pilots yet</div><p>' + (mode === "prize" ? "No Prize runs this week yet. Fly one and take the top spot."
+        : mode ? "No runs this week yet. Fly one and take the top spot." : "Set a pilot name, fly a run and take the top spot.") + "</p></div>";
       const b = document.createElement("button");
-      b.textContent = "Fly";
-      b.onclick = () => { show("menuPanel"); play(); };
+      b.textContent = mode === "prize" ? "Fly Prize mode" : "Fly";
+      b.onclick = flyFrom(mode);
       list.firstChild.appendChild(b);
       return;
     }
@@ -1137,7 +1240,7 @@
       list.appendChild(d);
     });
   }
-  function renderMe(me) {
+  function renderMe(me, mode) {
     const box = $("lbMe");
     box.innerHTML = "";
     const bar = document.createElement("div");
@@ -1150,10 +1253,10 @@
       return;
     }
     bar.innerHTML = '<span class="you">YOU</span><div class="names"><div class="who">' + esc(S.name || "No pilot name yet") + '</div><div class="hint">' +
-      (S.name ? "Not ranked yet. Finish a run to get on the board." : "Set a pilot name to get on the board.") + "</div></div>";
+      (S.name ? (mode === "prize" ? "No Prize run this week yet." : mode ? "No run this week yet." : "Not ranked yet.") + " Finish a run to get on the board." : "Set a pilot name to get on the board.") + "</div></div>";
     const b = document.createElement("button");
     b.textContent = S.name ? "Fly" : "Set name";
-    b.onclick = S.name ? () => { show("menuPanel"); play(); } : openPilotName;
+    b.onclick = S.name ? flyFrom(mode) : openPilotName;
     bar.appendChild(b);
   }
   // Past weeks: the weekly leaderboard snapshots stored on Walrus (GET /api/snapshots)
@@ -1171,8 +1274,40 @@
         (x.url ? '<a class="run-link" href="' + esc(x.url) + '" target="_blank" rel="noopener">Snapshot ↗</a>' : "") + "</div>";
     }).join("") + '<p class="lb-rule">Every Monday the Ranks are saved to Walrus as a signed snapshot, so past weeks stay on record.</p>';
   }
-  async function openLeaderboard() {
+  // This week's board for one mode: each pilot's best run since Monday 00:00 UTC
+  async function openWeekBoard(mode) {
+    const prize = mode === "prize", st = $("lbStatus");
+    $("lbSub").textContent = "THIS WEEK · " + (prize ? "PRIZE" : "FREE");
+    $("lbRule").innerHTML = prize
+      ? "Prize mode runs only (each one paid with LOFI on Sui mainnet). Your best run this week counts; the top 10 share the week's LOFI prize. Resets Monday 00:00 UTC · <a href=\"#\" id=\"lbPrizeLink\">See the prize</a>"
+      : "Free mode runs. Your best run this week counts. Resets Monday 00:00 UTC. The All time tab keeps every week.";
+    const link = $("lbPrizeLink");
+    if (link) link.onclick = (e) => { e.preventDefault(); openPrize(); };
+    $("lbPodium").innerHTML = "";
+    $("lbList").innerHTML = '<div class="lb-row skeleton"></div>'.repeat(4);
+    st.textContent = ""; st.className = "lb-status";
+    renderMe(null);
+    try {
+      const r = await apiCall("/ranks?mode=" + mode, null, S.token);
+      if (!$("lbPanel").classList.contains("show") || S.lbTab !== mode) return;
+      $("lbSub").textContent = "WEEK " + r.week + " · " + (prize ? "PRIZE" : "FREE") + " · ENDS IN " + until(r.endsAt).toUpperCase();
+      renderBoard(r, mode);
+      renderMe(r.me, mode);
+    } catch (e) {
+      if (S.lbTab !== mode) return;
+      $("lbList").innerHTML = "";
+      st.className = "lb-status err";
+      st.textContent = e.offline ? "The Ranks server isn't reachable from here. It runs on the deployed site (see README)." : e.message;
+    }
+  }
+  // "Fly" from a board: home, in that board's mode
+  const flyFrom = (mode) => () => { if (mode) setMode(mode); show("menuPanel"); play(); };
+  async function openLeaderboard(tab) {
+    S.lbTab = tab === "prize" || tab === "all" ? tab : "free";
     show("lbPanel");
+    document.querySelectorAll("#lbTabs button").forEach(b => { const on = b.dataset.tab === S.lbTab; b.classList.toggle("on", on); b.setAttribute("aria-selected", on ? "true" : "false"); });
+    $("lbArchive").innerHTML = "";
+    if (S.lbTab !== "all") return openWeekBoard(S.lbTab);
     $("lbSub").textContent = "ALL TIME · BEST SCORE";
     $("lbRule").textContent = "One entry per pilot: your best run. Runs are checked by the server (run time and distance), so only possible runs count.";
     const st = $("lbStatus");
@@ -1201,7 +1336,7 @@
       if (!r) r = await apiCall("/leaderboard", null, S.token);
       $("lbSub").textContent = r.chain ? "ON SUI · BEST SCORE" : "ALL TIME · BEST SCORE";
       if (r.chain) $("lbRule").textContent = "Read live from Space Surf's arcade contract on Sui. Every entry is a run the referee signed and the pilot's own wallet saved; its full record is on Walrus.";
-      if (!$("lbPanel").classList.contains("show")) return;
+      if (!$("lbPanel").classList.contains("show") || S.lbTab !== "all") return;
       renderBoard(r);
       renderMe(r.me);
       loadArchive();
@@ -1268,7 +1403,7 @@
   // ----- Loading, and today's quests on the ready and crash screens -----
   function renderQuestStrip() {
     const el = $("questStrip"), r = S.quests;
-    const on = !!r && S.mode === "play" && game.state === "ready";   // after a crash the game over card shows them
+    const on = !!r && S.mode === "play" && S.runMode !== "prize" && game.state === "ready";   // after a crash the game over card shows them
     if (game.state === "dead") renderGoQuests();
     el.classList.toggle("show", on);
     if (!r) { el.innerHTML = ""; return; }

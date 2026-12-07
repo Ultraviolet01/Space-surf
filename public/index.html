@@ -11,25 +11,25 @@
 <meta property="og:image" content="logo-512.png">
 <!-- Start downloading three.js and every game script at once (they still run in order, below) -->
 <link rel="preconnect" href="https://cdnjs.cloudflare.com">
-<link rel="preload" as="script" href="vendor/three.min.js?v=20261207p">
-<link rel="preload" as="script" href="js/config.js?v=20261207p">
-<link rel="preload" as="script" href="js/traits.js?v=20261207p">
-<link rel="preload" as="script" href="js/quests.js?v=20261207p">
-<link rel="preload" as="script" href="js/demo.js?v=20261207p">
-<link rel="preload" as="script" href="js/audio.js?v=20261207p">
-<link rel="preload" as="script" href="js/art.js?v=20261207p">
-<link rel="preload" as="script" href="js/looks.js?v=20261207p">
-<link rel="preload" as="script" href="js/card.js?v=20261207p">
-<link rel="preload" as="script" href="js/scenery.js?v=20261207p">
-<link rel="preload" as="script" href="js/pickups.js?v=20261207p">
-<link rel="preload" as="script" href="js/game.js?v=20261207p">
-<link rel="preload" as="script" href="js/wallet.js?v=20261207p">
-<link rel="preload" as="script" href="js/ui.js?v=20261207p">
+<link rel="preload" as="script" href="vendor/three.min.js?v=20261207m">
+<link rel="preload" as="script" href="js/config.js?v=20261207m">
+<link rel="preload" as="script" href="js/traits.js?v=20261207m">
+<link rel="preload" as="script" href="js/quests.js?v=20261207m">
+<link rel="preload" as="script" href="js/demo.js?v=20261207m">
+<link rel="preload" as="script" href="js/audio.js?v=20261207m">
+<link rel="preload" as="script" href="js/art.js?v=20261207m">
+<link rel="preload" as="script" href="js/looks.js?v=20261207m">
+<link rel="preload" as="script" href="js/card.js?v=20261207m">
+<link rel="preload" as="script" href="js/scenery.js?v=20261207m">
+<link rel="preload" as="script" href="js/pickups.js?v=20261207m">
+<link rel="preload" as="script" href="js/game.js?v=20261207m">
+<link rel="preload" as="script" href="js/wallet.js?v=20261207m">
+<link rel="preload" as="script" href="js/ui.js?v=20261207m">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&family=Chakra+Petch:wght@500;600;700&display=swap" media="print" onload="this.media='all'">
 <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&family=Chakra+Petch:wght@500;600;700&display=swap"></noscript>
-<link rel="stylesheet" href="css/style.css?v=20261207p">
+<link rel="stylesheet" href="css/style.css?v=20261207m">
 </head>
 <body>
 <!-- In-game HUD -->
@@ -114,7 +114,7 @@
     <div id="goNotes" class="go-notes"></div>
     <div id="goQuests" class="go-quests"></div>
     <div id="endBar">
-      <button id="againBtn" class="again"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg>PLAY AGAIN</button>
+      <button id="againBtn" class="again"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg><span id="againLabel">PLAY AGAIN</span></button>
       <div class="end-row">
         <button id="cardBtn" class="end-sm"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7"/><path d="M12 3v12M7 8l5-5 5 5"/></svg><span id="cardBtnLabel">Share run</span></button>
         <button id="chainBtn" class="end-sm" style="display:none"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1"/><path d="M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1"/></svg><span id="chainBtnLabel">Save on-chain</span></button>
@@ -149,7 +149,12 @@
     <div id="pilotCount" class="pilot-count"></div>
     <div id="pilotPick" class="pilot-pick" role="radiogroup" aria-label="Choose your pilot"></div>
     <div id="pilotBlurb" class="pilot-blurb"></div>
-    <button id="playBtn" class="play"><span class="play-label">PLAY</span></button>
+    <div id="modeSwitch" class="mode-switch" role="radiogroup" aria-label="Game mode">
+      <button class="mode-opt" data-mode="free" role="radio"><b>FREE</b><span>Quests · streak · lives</span></button>
+      <button class="mode-opt" data-mode="prize" role="radio"><b>PRIZE</b><span id="modePrizeSub">Weekly LOFI prize</span></button>
+    </div>
+    <button id="playBtn" class="play"><span class="play-label">PLAY</span><span class="play-sub" id="playSub"></span></button>
+    <div id="playNote" class="play-note"></div>
     <div class="key-hint" id="keyHint">Press SPACE to play</div>
   </div>
   <div class="home-bottom">
@@ -307,9 +312,14 @@
       <button id="lbBack" class="ghost">Back</button>
       <div class="lb-title">
         <h2>RANKS</h2>
-        <div class="lb-sub" id="lbSub">ALL TIME &middot; BEST SCORE</div>
+        <div class="lb-sub" id="lbSub">THIS WEEK &middot; FREE</div>
       </div>
       <button id="lbRefresh" class="ghost" title="Refresh">Refresh</button>
+    </div>
+    <div id="lbTabs" class="lb-tabs" role="tablist">
+      <button role="tab" data-tab="free">Free · week</button>
+      <button role="tab" data-tab="prize">Prize · week</button>
+      <button role="tab" data-tab="all">All time</button>
     </div>
     <!-- Only this part scrolls: the header above and the YOU bar below stay put -->
     <div id="lbScroll" class="lb-scroll">
@@ -369,7 +379,7 @@ window.addEventListener("error", function (e) {
 });
 function loadScript(src, ok, fail) {
   var s = document.createElement("script");
-  s.src = src + "?v=20261207p"; s.onload = ok; s.onerror = fail;
+  s.src = src + "?v=20261207m"; s.onload = ok; s.onerror = fail;
   document.head.appendChild(s);
 }
 function loadAll(list, done) {

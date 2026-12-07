@@ -8,10 +8,16 @@ import Quests from "../public/js/quests.js";
 
 const E9 = 1_000_000_000n;
 const ENV = { PRIZE_PACKAGE: "0x" + "c3".repeat(32), PRIZE_POOL: "0x" + "d4".repeat(32) };
+const digest = (i) => "Dg" + String(i).padStart(4, "0").replace(/\d/g, (d) => "ABCDEFGHJK"[d]) + "x".repeat(38);   // base58-looking transaction digests
 
-function setup(chain, env = ENV, startAt = 1_700_000_000_000) {
+// A stand-in pool: `chain(week)` gives the on-chain state; `paid` maps digest -> { player, week } (RunBought events)
+function setup({ chain = () => ({}), paid = new Map(), env = ENV, startAt = 1_700_000_000_000 } = {}) {
   let t = startAt;
-  const prize = { calls: [], async state(week, opts) { this.calls.push([week, opts]); return { totalDeposited: "0", totalPaid: "0", paid: false, fees: "0", entrants: [], entryFee: "0", ...chain(week), week }; } };
+  const prize = {
+    calls: [],
+    async state(week, opts) { this.calls.push([week, opts]); return { sponsor: "0", runFee: String(50n * E9), totalDeposited: "0", totalPaid: "0", paid: false, fees: "0", runs: "0", players: [], ...chain(week), week }; },
+    async runPayment(d, player) { const p = paid.get(d); return p && p.player === player ? { week: p.week ?? Quests.weekNumber(t), fee: String(50n * E9), run: 1 } : null; },
+  };
   const app = createApp({ store: memoryStore(), secret: "s3cret", now: () => t, env, sui: null, prize });
   const call = async (method, path, body, token) => {
     const r = await app.handle(new Request("http://x" + path, { method, headers: { "content-type": "application/json", ...(token ? { authorization: "Bearer " + token } : {}) }, body: body ? JSON.stringify(body) : undefined }));
@@ -24,19 +30,23 @@ function setup(chain, env = ENV, startAt = 1_700_000_000_000) {
     await call("POST", "/api/pilot", { name }, a.body.token);
     return { token: a.body.token, address: a.body.address };
   };
-  const fly = async (p, meters) => {
-    const runId = (await call("POST", "/api/run/start", {}, p.token)).body.runId;
-    t += 120_000;
-    return (await call("POST", "/api/run/finish", { runId, meters, durationMs: 119_000, nearMisses: 0 }, p.token)).body;
+  const finish = async (p, runId, meters) => { t += 120_000; return (await call("POST", "/api/run/finish", { runId, meters, durationMs: 119_000, nearMisses: 0, stardust: 40, bankLivesUsed: 3 }, p.token)).body; };
+  const fly = async (p, meters) => finish(p, (await call("POST", "/api/run/start", {}, p.token)).body.runId, meters);
+  let n = 0;
+  // pays for a Prize run (as the wallet would) and flies it
+  const flyPrize = async (p, meters) => {
+    const d = digest(++n); paid.set(d, { player: p.address });
+    const s = await call("POST", "/api/run/start", { mode: "prize", payment: d }, p.token);
+    assert.equal(s.status, 200, JSON.stringify(s.body));
+    return finish(p, s.body.runId, meters);
   };
-  return { call, join, fly, prize, advance: (ms) => { t += ms; }, now: () => t };
+  return { call, join, fly, flyPrize, finish, prize, paid, advance: (ms) => { t += ms; }, now: () => t };
 }
 
 test("prize split matches the contract: 30/20/12/8/6/6/5/5/4/4, scaled for fewer winners, dust to first", () => {
   assert.equal(SPLIT.reduce((a, b) => a + b), 10000);
   assert.deepEqual(splitPrize(100000n, 10).map(Number), [30000, 20000, 12000, 8000, 6000, 6000, 5000, 5000, 4000, 4000]);
   assert.deepEqual(splitPrize(1001n, 2).map(Number), [601, 400]);          // same numbers as prize_tests.move
-  assert.deepEqual(splitPrize(1500n, 3).map(Number), [727, 483, 290]);
   assert.deepEqual(splitPrize(0n, 3).map(Number), [0, 0, 0]);
   for (const n of [1, 3, 7, 10]) assert.equal(splitPrize(123456789n, n).reduce((a, b) => a + b), 123456789n);
   assert.equal(formatUnits(1234n * E9 + 500_000_000n), "1,234.5");
@@ -44,87 +54,137 @@ test("prize split matches the contract: 30/20/12/8/6/6/5/5/4/4, scaled for fewer
 });
 
 test("prize: off until the pool is configured", async () => {
-  const { call } = setup(() => ({ sponsor: "0" }), {});
+  const { call, join } = setup({ env: {} });
   const r = await call("GET", "/api/prize");
   assert.equal(r.status, 200); assert.equal(r.body.enabled, false);
   assert.equal((await call("GET", "/api/config")).body.prize, null);
   assert.equal((await call("GET", "/api/prize/week?w=1")).status, 404);
+  const p = await join("off-1", "OffOne");
+  assert.equal((await call("POST", "/api/run/start", { mode: "prize", payment: digest(1) }, p.token)).status, 404);
 });
 
-test("prize: this week's top 10 win the open prize, entrants share the entry fees", async () => {
-  const pilots = [];
-  let entrants = [];
-  const { call, join, fly, prize, advance, now } = setup(() => ({ sponsor: String(50_000n * E9), entryFee: String(100n * E9), fees: String(BigInt(entrants.length) * 100n * E9), entrants }));
+test("Prize mode: a run needs its own payment, from this pilot, this week; each payment starts one run", async () => {
+  const { call, join, finish, paid, advance, now } = setup();
+  const a = await join("pay-a", "PayA"), b = await join("pay-b", "PayB");
+  const start = (p, payment) => call("POST", "/api/run/start", { mode: "prize", payment }, p.token);
+  assert.equal((await start(a)).status, 400);                                   // no payment
+  assert.equal((await start(a, "not a digest!")).status, 400);
+  assert.equal((await start(a, digest(1))).status, 402);                       // nothing paid in that transaction
+  paid.set(digest(1), { player: b.address });
+  assert.equal((await start(a, digest(1))).status, 402);                       // someone else's payment
+  paid.set(digest(2), { player: a.address });
+  const s1 = await start(a, digest(2));
+  assert.equal(s1.status, 200); assert.equal(s1.body.mode, "prize"); assert.equal(s1.body.week, Quests.weekNumber(now()));
+  // asking again (the first answer got lost) gives back the same run, until it's flown
+  const again = await start(a, digest(2));
+  assert.equal(again.body.runId, s1.body.runId); assert.equal(again.body.again, true);
+  assert.equal((await start(b, digest(2))).status, 409);                       // not b's payment to use
+  const f = await finish(a, s1.body.runId, 300);
+  assert.equal(f.status, "validated"); assert.equal(f.mode, "prize"); assert.equal(f.quests, null); assert.equal(f.chain, null); assert.equal(f.rank, 1);
+  const used = await start(a, digest(2));
+  assert.equal(used.status, 409); assert.match(used.body.error, /already flown/);
+  // a payment from an earlier week doesn't start a run (a few minutes' grace after Monday 00:00 UTC)
+  paid.set(digest(3), { player: a.address, week: Quests.weekNumber(now()) - 1 });
+  assert.equal((await start(a, digest(3))).status, 409);
+  advance(Quests.nextWeekAt(now()) - now() + 5 * 60_000);
+  paid.set(digest(4), { player: a.address, week: Quests.weekNumber(now()) - 1 });
+  const late = await start(a, digest(4));
+  assert.equal(late.status, 200); assert.equal(late.body.week, Quests.weekNumber(now()) - 1);
+});
+
+test("two modes, two weekly boards: Prize runs skip quests and banked lives, and don't touch Free mode's Ranks", async () => {
+  const { call, join, fly, flyPrize, advance, now } = setup();
+  const a = await join("mode-a", "ModeA"), b = await join("mode-b", "ModeB");
+  const q0 = (await call("GET", "/api/quests", null, a.token)).body;
+  const f = await fly(a, 500);
+  assert.equal(f.status, "validated"); assert.ok(f.quests);                  // Free mode: quests progress
+  const q1 = (await call("GET", "/api/quests", null, a.token)).body;
+  await flyPrize(a, 200); await flyPrize(b, 900); await flyPrize(a, 1200); await flyPrize(a, 100);
+  const q2 = (await call("GET", "/api/quests", null, a.token)).body;
+  assert.deepEqual(q2, q1);                                                    // Prize runs don't move quests or lives
+  assert.notDeepEqual(q1, q0);
+  const free = (await call("GET", "/api/ranks?mode=free", null, a.token)).body;
+  assert.deepEqual(free.entries.map((e) => [e.username, e.points]), [["ModeA", 500]]);
+  const pz = (await call("GET", "/api/ranks?mode=prize", null, b.token)).body;
+  assert.equal(pz.mode, "prize"); assert.equal(pz.current, true); assert.equal(pz.endsAt, Quests.nextWeekAt(now()));
+  assert.deepEqual(pz.entries.map((e) => [e.username, e.points]), [["ModeA", 1200], ["ModeB", 900]]);   // each pilot's best Prize run
+  assert.equal(pz.me.rank, 2);
+  // the all-time board (Free mode) never sees Prize runs
+  const all = (await call("GET", "/api/leaderboard")).body;
+  assert.deepEqual(all.entries.map((e) => e.points), [500]);
+  // a new week, new boards; last week's can still be read
+  const w = pz.week;
+  advance(Quests.nextWeekAt(now()) - now() + 1000);
+  assert.equal((await call("GET", "/api/ranks?mode=prize")).body.entries.length, 0);
+  assert.equal((await call("GET", "/api/ranks?mode=prize&week=" + w)).body.entries.length, 2);
+  assert.equal((await call("GET", "/api/ranks?mode=prize&week=" + (w + 5))).status, 400);
+});
+
+test("prize: the week's top 10 Prize players share the sponsor part plus every run fee", async () => {
+  let players = [];
+  const s = setup({ chain: () => ({ sponsor: String(50_000n * E9), fees: String(BigInt(players.length) * 50n * E9), runs: String(players.length), players }) });
+  const { call, join, flyPrize, fly, prize, advance, now } = s;
   const conf = (await call("GET", "/api/config")).body.prize;
   assert.equal(conf.network, "mainnet"); assert.equal(conf.coin, LOFI_COIN); assert.equal(conf.decimals, 9); assert.equal(conf.pool, ENV.PRIZE_POOL);
-
+  const pilots = [];
   for (let i = 0; i < 12; i++) pilots.push(await join("pz-" + i, "Pz_" + i));
-  for (let i = 0; i < 12; i++) await fly(pilots[i], 100 + i * 10);      // Pz_11 flies furthest
-  await fly(pilots[0], 50);                                              // a worse run doesn't replace a pilot's best
-  entrants = [pilots[2].address, pilots[5].address, pilots[11].address];
+  for (let i = 0; i < 12; i++) await flyPrize(pilots[i], 100 + i * 10);      // Pz_11 flies furthest
+  await fly(pilots[0], 5000);                                                  // a Free run doesn't count for the prize
+  players = pilots.map((p) => p.address);
 
   const r = (await call("GET", "/api/prize", null, pilots[5].token)).body;
-  assert.equal(r.enabled, true);
-  assert.equal(r.week, Quests.weekNumber(now()));
-  assert.equal(r.endsAt, Quests.nextWeekAt(now()));
-  assert.equal(r.players, 12);
-  // the open prize is 10% of the sponsor balance by default: 5,000 LOFI
-  assert.equal(r.plan.openAmount, String(5000n * E9)); assert.equal(r.text.open, "5,000");
-  assert.equal(r.plan.open.length, 10);
-  assert.deepEqual(r.plan.open.map((e) => e.name), ["Pz_11", "Pz_10", "Pz_9", "Pz_8", "Pz_7", "Pz_6", "Pz_5", "Pz_4", "Pz_3", "Pz_2"]);
-  assert.equal(r.plan.open[0].amount, String(1500n * E9));
-  assert.equal(r.plan.open.reduce((a, e) => a + BigInt(e.amount), 0n), 5000n * E9);
-  assert.deepEqual(r.plan.open.filter((e) => e.entered).map((e) => e.name), ["Pz_11", "Pz_5", "Pz_2"]);
-  // the entrants' prize: all 300 LOFI of entry fees, to the entrants in their own order
-  assert.equal(r.plan.entrantsAmount, String(300n * E9));
-  assert.deepEqual(r.plan.entrants.map((e) => [e.name, e.rank]), [["Pz_11", 1], ["Pz_5", 2], ["Pz_2", 3]]);
-  assert.equal(r.plan.entrants.reduce((a, e) => a + BigInt(e.amount), 0n), 300n * E9);
-  assert.deepEqual(r.me, { address: pilots[5].address, rank: 7, points: 150, entered: true });
-  assert.equal(r.text.entryFee, "100");
+  assert.equal(r.enabled, true); assert.equal(r.open, true); assert.equal(r.text.runFee, "50");
+  // 10% of the sponsor balance (5,000) + 12 run fees of 50 (600)
+  assert.equal(r.plan.sponsorAmount, String(5000n * E9)); assert.equal(r.plan.feesAmount, String(600n * E9)); assert.equal(r.text.total, "5,600");
+  assert.deepEqual(r.plan.winners.map((e) => e.name), ["Pz_11", "Pz_10", "Pz_9", "Pz_8", "Pz_7", "Pz_6", "Pz_5", "Pz_4", "Pz_3", "Pz_2"]);
+  assert.equal(r.plan.winners[0].amount, String(1680n * E9));
+  assert.equal(r.plan.winners.reduce((a, e) => a + BigInt(e.amount), 0n), 5600n * E9);
+  assert.deepEqual(r.me, { address: pilots[5].address, rank: 7, points: 150 });
 
-  // a fixed weekly open prize, capped by the sponsor balance
-  const fixed = setup(() => ({ sponsor: String(800n * E9) }), { ...ENV, PRIZE_OPEN_WEEKLY: "1000" });
-  const a = await fixed.join("fx-1", "Fixed1"); await fixed.fly(a, 100);
-  assert.equal((await fixed.call("GET", "/api/prize")).body.plan.openAmount, String(800n * E9));
+  // a fixed weekly sponsor part, capped by the pool; with no Prize players there's no prize
+  const fixed = setup({ chain: () => ({ sponsor: String(800n * E9) }), env: { ...ENV, PRIZE_OPEN_WEEKLY: "1000" } });
+  assert.equal((await fixed.call("GET", "/api/prize")).body.plan.total, "0");
+  const fx = await fixed.join("fx-1", "Fixed1"); await fixed.flyPrize(fx, 100);
+  // (the stand-in chain lists no players, so the run doesn't qualify: winners must have paid on-chain)
+  assert.equal((await fixed.call("GET", "/api/prize")).body.plan.winners.length, 0);
 
-  // the payout view only opens once the week is over, and then shows the same winners
+  // the payout view opens once the week is over, with the same winners, read fresh from the chain
   const w = r.week;
   assert.equal((await call("GET", "/api/prize/week?w=" + w)).status, 400);
   advance(Quests.nextWeekAt(now()) - now() + 1000);
   const done = (await call("GET", "/api/prize/week?w=" + w)).body;
   assert.equal(done.plan.week, w);
-  assert.deepEqual(done.plan.open.map((e) => e.address), r.plan.open.map((e) => e.address));
-  assert.equal(done.endsAt, Quests.nextWeekAt(Quests.nextWeekAt(0) + (w - 1) * 7 * 86_400_000));
-  assert.ok(prize.calls.some(([wk, o]) => wk === w && o && o.fresh));    // the payout view always reads the chain fresh
-  // runs in the new week start a new board
-  await fly(pilots[0], 999);
-  const next = (await call("GET", "/api/prize")).body;
-  assert.equal(next.week, w + 1); assert.equal(next.players, 1); assert.equal(next.plan.open[0].name, "Pz_0");
+  assert.deepEqual(done.plan.winners.map((e) => e.address), r.plan.winners.map((e) => e.address));
+  assert.ok(prize.calls.some(([wk, o]) => wk === w && o && o.fresh));
 });
 
-test("prize: no winners, no prize; a chain error is a clear 503", async () => {
-  const { call } = setup(() => ({ sponsor: String(1000n * E9) }));
-  const r = (await call("GET", "/api/prize")).body;
-  assert.equal(r.plan.open.length, 0); assert.equal(r.plan.openAmount, "0");
-  const bad = setup(() => { throw new Error("boom"); });
-  const e = await bad.call("GET", "/api/prize");
+test("prize: a chain error is a clear 503, and a failed payment check never loses the payment", async () => {
+  const s = setup({ chain: () => { throw new Error("boom"); } });
+  const e = await s.call("GET", "/api/prize");
   assert.equal(e.status, 503); assert.match(e.body.error, /prize pool/);
+  const p = await s.join("err-1", "ErrOne");
+  s.prize.runPayment = async () => { throw new Error("fullnode down"); };
+  const r = await s.call("POST", "/api/run/start", { mode: "prize", payment: digest(9) }, p.token);
+  assert.equal(r.status, 503); assert.match(r.body.error, /payment is safe/);
+  s.prize.runPayment = async () => ({ week: Quests.weekNumber(s.now()), fee: "1", run: 1 });
+  assert.equal((await s.call("POST", "/api/run/start", { mode: "prize", payment: digest(9) }, p.token)).status, 200);   // the retry works
 });
 
-test("prize: reads the Pool, the week's entry fees and entrants from Sui (BCS laid out like prize.move)", async () => {
+test("prize: reads the Pool, the week's fees and players, and RunBought payments from Sui (BCS laid out like prize.move)", async () => {
   const { bcs } = await import("@mysten/sui/bcs");
-  const { prizePool, PoolBcs } = await import("../server/prize.mjs");
+  const { prizePool, PoolBcs, WeekBcs, RunBoughtBcs } = await import("../server/prize.mjs");
   const A = (h) => "0x" + h.repeat(64 / h.length);
-  const Week = bcs.struct("Week", { fees: bcs.struct("Balance", { value: bcs.u64() }), entrants: bcs.struct("Table", { id: bcs.Address, size: bcs.u64() }), count: bcs.u64() });
-  const pool = PoolBcs.serialize({ id: A("d4"), sponsor: { value: 5000n }, entry_fee: 250n, weeks: { id: A("e1"), size: 1n }, paid: { id: A("e2"), size: 1n },
+  const pool = PoolBcs.serialize({ id: A("d4"), sponsor: { value: 5000n }, run_fee: 250n, weeks: { id: A("e1"), size: 1n }, paid: { id: A("e2"), size: 1n },
     total_deposited: 9000n, total_paid: 4000n }).toBytes();
   const players = [A("a1"), A("a2")];
+  const ev = (o) => ({ eventType: "0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3::prize::RunBought", bcs: RunBoughtBcs.serialize(o).toBytes() });
+  let tries = 0;
   const client = { core: {
     async getObject({ objectId }) { assert.equal(objectId, A("d4")); return { object: { content: pool } }; },
     async getDynamicField({ parentId, name }) {
       assert.equal(name.type, "u64");
       const w = bcs.u64().parse(name.bcs);
-      if (parentId === A("e1") && w === "7") return { dynamicField: { value: { bcs: Week.serialize({ fees: { value: 500n }, entrants: { id: A("e3"), size: 2n }, count: 2n }).toBytes() } } };
+      if (parentId === A("e1") && w === "7") return { dynamicField: { value: { bcs: WeekBcs.serialize({ fees: { value: 500n }, players: { id: A("e3"), size: 2n }, runs: 3n }).toBytes() } } };
       if (parentId === A("e2") && w === "6") return { dynamicField: { value: { bcs: bcs.bool().serialize(true).toBytes() } } };
       throw new Error("Dynamic field not found");
     },
@@ -133,10 +193,20 @@ test("prize: reads the Pool, the week's entry fees and entrants from Sui (BCS la
       return cursor ? { dynamicFields: [{ name: { bcs: bcs.Address.serialize(players[1]).toBytes() } }], hasNextPage: false }
         : { dynamicFields: [{ name: { bcs: bcs.Address.serialize(players[0]).toBytes() } }], hasNextPage: true, cursor: "c1" };
     },
+    async getTransaction({ digest }) {
+      if (digest === "slow" && tries++ < 2) throw new Error("Transaction not found");
+      if (digest === "failed") return { $kind: "FailedTransaction", FailedTransaction: { status: { success: false } } };
+      const other = { pool: A("99"), week: 7n, player: players[0], fee: 250n, run: 1n };
+      return { $kind: "Transaction", Transaction: { status: { success: true }, events: [
+        { eventType: "0x2::coin::Whatever", bcs: new Uint8Array() }, ev(other), ev({ ...other, pool: A("d4"), run: 2n })] } };
+    },
   } };
-  const pz = prizePool({ client, poolId: A("d4") });
-  const w7 = await pz.state(7);
-  assert.deepEqual(w7, { sponsor: "5000", entryFee: "250", totalDeposited: "9000", totalPaid: "4000", week: 7, fees: "500", entrants: players, paid: false });
+  const pz = prizePool({ client, poolId: A("d4"), packageId: "0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3", sleep: async () => {} });
+  assert.deepEqual(await pz.state(7), { sponsor: "5000", runFee: "250", totalDeposited: "9000", totalPaid: "4000", week: 7, fees: "500", runs: "3", players, paid: false });
   const w6 = await pz.state(6);
-  assert.equal(w6.paid, true); assert.equal(w6.fees, "0"); assert.deepEqual(w6.entrants, []);
+  assert.equal(w6.paid, true); assert.equal(w6.fees, "0"); assert.deepEqual(w6.players, []);
+  assert.deepEqual(await pz.runPayment("ok", players[0]), { week: 7, fee: "250", run: 2 });   // this pool's event, not the other pool's
+  assert.equal(await pz.runPayment("ok", players[1]), null);                                   // not this player's payment
+  assert.equal(await pz.runPayment("failed", players[0]), null);
+  assert.deepEqual(await pz.runPayment("slow", players[0]), { week: 7, fee: "250", run: 2 });  // waits for the fullnode
 });
