@@ -931,8 +931,14 @@
     img.src = faceCache[id] || (faceCache[id] = dataUrl(pilotViews(PILOT_IDS().includes(id) ? id : PILOT_IDS()[0]).front));
     return img;
   }
+  // A link to the Walrus record of the run behind a Ranks entry (its best run), when it has one
+  const walrusUrl = (blobId) => (blobId && chainConf && chainConf.walrusAggregator ? chainConf.walrusAggregator + "/" + encodeURIComponent(blobId) : "");
+  function runLink(e) {
+    const url = walrusUrl(e.blobId);
+    return url ? '<a class="run-link" href="' + esc(url) + '" target="_blank" rel="noopener" title="This run\'s full record on Walrus">Run ↗</a>' : "";
+  }
   function entryNames(e) {
-    return '<div class="who"><span class="nm">' + esc(e.username) + '</span></div><div class="chog">' + esc(PILOT_IDS().includes(e.pilot) ? pilotInfo(e.pilot).name : "CUSTOM PILOT") + "</div>";
+    return '<div class="who"><span class="nm">' + esc(e.username) + '</span></div><div class="chog">' + esc(PILOT_IDS().includes(e.pilot) ? pilotInfo(e.pilot).name : "CUSTOM PILOT") + runLink(e) + "</div>";
   }
   function renderBoard(r) {
     const podium = $("lbPodium"), list = $("lbList"), mine = r.me && r.me.rank ? r.me.username : null;
@@ -984,6 +990,21 @@
     b.onclick = S.name ? () => { show("menuPanel"); play(); } : openPilotName;
     bar.appendChild(b);
   }
+  // Past weeks: the weekly leaderboard snapshots stored on Walrus (GET /api/snapshots)
+  async function loadArchive() {
+    const box = $("lbArchive");
+    box.innerHTML = "";
+    let list = [];
+    try { list = (await apiCall("/snapshots")).snapshots || []; } catch (e) { return; }
+    if (!list.length || !$("lbPanel").classList.contains("show")) return;
+    const fmtDate = (iso) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+    box.innerHTML = '<div class="arch-title">PAST WEEKS · ON WALRUS</div>' + list.slice(0, 12).map((x) => {
+      const top = x.top && x.top[0] ? esc(x.top[0].name) + " · " + fmtM(x.top[0].points) : "No pilots yet";
+      return '<div class="arch-row"><div class="arch-date">' + esc(fmtDate(x.takenAt)) + '</div><div class="arch-top">🏆 ' + top +
+        '<span class="arch-n">' + x.count + (x.count === 1 ? " pilot" : " pilots") + "</span></div>" +
+        (x.url ? '<a class="run-link" href="' + esc(x.url) + '" target="_blank" rel="noopener">Snapshot ↗</a>' : "") + "</div>";
+    }).join("") + '<p class="lb-rule">Every Monday the Ranks are saved to Walrus as a signed snapshot, so past weeks stay on record.</p>';
+  }
   async function openLeaderboard() {
     show("lbPanel");
     $("lbSub").textContent = "ALL TIME · BEST SCORE";
@@ -1000,7 +1021,7 @@
       if (conf.onChain && conf.arcade) {
         try {
           const top = await root.SkimWallet.topPilots(conf, 100);
-          const entry = (p) => ({ rank: p.rank, username: p.name || p.address.slice(0, 6) + "…" + p.address.slice(-4), pilot: p.pilot, points: p.points, meters: p.meters, address: p.address });
+          const entry = (p) => ({ rank: p.rank, username: p.name || p.address.slice(0, 6) + "…" + p.address.slice(-4), pilot: p.pilot, points: p.points, meters: p.meters, address: p.address, blobId: p.blobId });
           const mine = top.find((p) => p.address === S.address);
           r = { entries: top.slice(0, 50).map(entry), me: mine ? entry(mine) : { rank: null, username: S.name }, chain: true };
         } catch (e) { r = null; }
@@ -1011,6 +1032,7 @@
       if (!$("lbPanel").classList.contains("show")) return;
       renderBoard(r);
       renderMe(r.me);
+      loadArchive();
     } catch (e) {
       $("lbList").innerHTML = "";
       st.className = "lb-status err";

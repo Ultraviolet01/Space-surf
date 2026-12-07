@@ -25,7 +25,7 @@ const walrusSrv = http.createServer((req, res) => {
   });
 }).listen(3198);
 const server = await startDev({ port: 3199, env: { SUI_NETWORK: "testnet", SUI_PACKAGE: PKG, SUI_ARCADE: ARCADE, REFEREE_SEED: "11".repeat(32),
-  WALRUS_PUBLISHER: "http://localhost:3198", WALRUS_AGGREGATOR: "https://aggregator.example" } });
+  WALRUS_PUBLISHER: "http://localhost:3198", WALRUS_AGGREGATOR: "https://aggregator.example", CRON_SECRET: "e2e-cron" } });
 
 const browser = await chromium.launch({ executablePath: process.env.CHROME || undefined, args: ["--use-gl=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
 const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
@@ -115,7 +115,16 @@ ok(!!ticket && ticket.player === wallet.address && ticket.arcade === ARCADE && t
 ok(!!named && /^Smoke_/.test(bcs.string().parse(pureArg(named, 1))), "the first save also puts the pilot name on-chain");
 const hint = await page.locator("#endHint").innerText();
 ok(/transaction/.test(hint) && /Walrus/.test(hint) && /on-chain Ranks/.test(hint), "links to the transaction, the Walrus record and the on-chain Ranks: " + hint); await shot("06c-saved-onchain");
-await page.click("#endLbBtn"); await page.waitForSelector("#lbPanel.show"); await page.waitForTimeout(1200); await shot("07-ranks");
+// The weekly cron stores a Ranks snapshot on Walrus
+const snapRes = await fetch("http://localhost:3199/api/snapshot", { headers: { authorization: "Bearer e2e-cron" } }).then((r) => r.json());
+ok(snapRes.status === "stored" && blobs.length === 2 && JSON.parse(blobs[1].body).snapshot.kind === "leaderboard-snapshot", "the weekly snapshot stored the Ranks on Walrus");
+await page.click("#endLbBtn"); await page.waitForSelector("#lbPanel.show"); await page.waitForSelector("#lbArchive .arch-row", { timeout: 8000 }).catch(() => {});
+await page.waitForTimeout(800); await shot("07-ranks");
+await page.evaluate(() => document.getElementById("lbScroll").scrollTo(0, 1e5)); await page.waitForTimeout(300); await shot("07b-ranks-archive");
+const runHref = await page.locator("#lbPanel .run-link").first().getAttribute("href").catch(() => null);
+ok(runHref === "https://aggregator.example/v1/blobs/E2eBlob_1", "the pilot's Ranks entry links to their run on Walrus: " + runHref);
+const arch = await page.locator("#lbArchive").innerText();
+ok(/PAST WEEKS/.test(arch) && /Smoke_/.test(arch) && /Snapshot/.test(arch), "Ranks shows past weeks from Walrus: " + arch.replace(/\n/g, " "));
 ok(/Smoke_/.test(await page.locator("#lbList").innerText() + await page.locator("#lbPodium").innerText()), "ranks lists the pilot");
 await page.click("#lbBack");
 

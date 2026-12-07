@@ -67,7 +67,15 @@ Saving is two steps so the game-over card never waits: `POST /api/run/finish` va
 record is signed by the referee too, so anyone can check it off-chain. If Walrus is unreachable the run still saves
 on-chain, with an empty blob id.
 
-### 3. Six months of quests and 26 badges, on-chain
+### 3. The Ranks on Walrus: every entry's run, and a weekly archive
+- **Each Ranks entry links to its run.** The contract keeps the Walrus blob id of every pilot's best run, so each row
+  on the Ranks has a **Run ↗** link to that run's full, referee-signed record.
+- **Weekly snapshots.** Every Monday (00:07 UTC) a Vercel Cron job calls `/api/snapshot`: the server reads the board
+  straight from the Arcade object on Sui, signs it with the referee key and stores it on Walrus. The Ranks screen lists
+  these under **Past weeks · on Walrus**, so past standings stay on record even after testnet resets the chain. The
+  snapshot needs `CRON_SECRET` (Vercel sends it to the cron call); without it, nobody can trigger one.
+
+### 4. Six months of quests and 26 badges, on-chain
 Quests run from Dec 2026 to Jun 2027: 3 dailies (easy, medium, hard) and 1 weekly, never repeating. Each ticket also
 carries the quests finished in the last 7 days and the days played; the contract stores each quest once per pilot.
 
@@ -82,7 +90,7 @@ Every badge has Bronze, Silver, Gold and Platinum tiers, worked out by the contr
 Tier thresholds are written once in `public/js/quests.js`; `npm run gen` generates `move/sources/badges.move` from
 them, and a test fails if the two drift.
 
-### 4. Readable from anywhere
+### 5. Readable from anywhere
 - The whole Ranks board is a field of the shared `Arcade` object, so one object read shows it (the game does this over
   gRPC, with the server's board only as a fallback).
 - Read functions for apps and other packages: `board`, `rank_of`, `best_of`, `best_blob_of`, `streak_of`, `runs_of`,
@@ -120,7 +128,7 @@ flowchart LR
 | Contract tests | `move/tests/arcade_tests.move` (a full session, plus forged, replayed, wrong-Arcade and stolen tickets refused), `move/tests/fixtures.move` (tickets signed by the real server code, generated) |
 | Game, quests, UI | `public/js/` (`game.js`, `quests.js`, `ui.js`) |
 | Sui wallets (connect, sign, transactions, reads) | `public/js/wallet.js`, with `public/vendor/sui.js` built from the official SDK (`src/sui-browser.mjs`) |
-| Referee API, tickets, Walrus | `server/core.mjs`, `server/ticket.mjs` (BCS ticket), `server/sui.mjs` (sign-in check), `server/walrus.mjs` |
+| Referee API, tickets, Walrus | `server/core.mjs`, `server/ticket.mjs` (BCS ticket), `server/sui.mjs` (sign-in check), `server/walrus.mjs`, `server/board.mjs` (reads the Ranks from Sui) |
 | Storage | `server/store.mjs` (Upstash Redis with compare-and-swap) |
 
 **Why a database as well?** Redis holds sign-in challenges, run sessions (the referee must see a run start before it
@@ -171,8 +179,8 @@ npm run build:sui        # after upgrading @mysten/sui: rebuilds public/vendor/s
    and every `/api/*` request goes to the function in `api/index.mjs`.
 2. **Storage:** in the project, open Storage, add **Upstash for Redis** from the Marketplace and connect it. That sets
    `KV_REST_API_URL` and `KV_REST_API_TOKEN`.
-3. **Environment variables** (see `.env.example`): `SESSION_SECRET`, `SUI_PACKAGE`, `SUI_ARCADE` and `REFEREE_SEED`
-   (secret). The network defaults to testnet, and Walrus uses the free public testnet publisher and aggregator, so
+3. **Environment variables** (see `.env.example`): `SESSION_SECRET`, `SUI_PACKAGE`, `SUI_ARCADE`, `REFEREE_SEED`
+   (secret) and `CRON_SECRET` (secret, for the weekly Ranks snapshot). The network defaults to testnet, and Walrus uses the free public testnet publisher and aggregator, so
    nothing else is needed.
 4. Deploy. Without the Sui settings the game still works, without saving on-chain.
 
