@@ -25,13 +25,17 @@
 
   // The three first pilots have hand-tuned rocket looks. Any pilot added later gets one made from its own colours.
   const hex = c => parseInt(String(c).replace("#", ""), 16);
+  // Every Mystic Yeti pilot flies the same icy rocket (looks only, like the rest)
+  const YETI = Object.assign({}, STANDARD, { id: "yeti", name: "Yeti's rocket", hull: 0xeaf6ff, trim: 0x9fd8ff, dark: 0x1b3a5c, flame: 0xbfefff,
+    metal: 0.4, glow: 0.3, glowColor: 0x9fd8ff, exhaust: [0.6, 0.9, 1], trail: { name: "Yeti frost", style: "wind", color: 0xbfefff } });
   function forPilot(id) {
     if (LOOKS[id]) return LOOKS[id];
+    if (/^yeti\d+$/.test(id)) return YETI;
     const art = (typeof window !== "undefined" ? window : globalThis).SkimArt, p = art && art.PILOTS.find(x => x.id === id);
     if (!p) return STANDARD;
     const ex = [0, 1, 2].map(i => parseInt(String(p.glow).slice(1 + i * 2, 3 + i * 2), 16) / 255);
     return (LOOKS[id] = Object.assign({}, STANDARD, { id, name: p.name + "'s rocket", hull: hex(p.shell), trim: hex(p.trim), dark: hex(p.suitDark), flame: hex(p.glow),
       exhaust: ex, trail: { name: p.name + " glow", style: "glow", color: hex(p.shell) } }));
   }
-  return { STANDARD, LOOKS, forPilot };
+  return { STANDARD, LOOKS, YETI, forPilot };
 });

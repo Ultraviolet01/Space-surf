@@ -9,8 +9,8 @@ import { memoryStore } from "./store.mjs";
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "public");
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".svg": "image/svg+xml" };
 
-export function startDev({ port = 3000, env = process.env } = {}) {
-  const app = createApp({ store: memoryStore(), secret: env.SESSION_SECRET || "local-dev-secret", env });
+export function startDev({ port = 3000, env = process.env, ...deps } = {}) {
+  const app = createApp({ store: memoryStore(), secret: env.SESSION_SECRET || "local-dev-secret", env, ...deps });
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, "http://localhost");
     if (url.pathname.startsWith("/api/")) {

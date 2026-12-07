@@ -8,6 +8,7 @@ import { walrus as makeWalrus, DEFAULT_AGGREGATOR, DEFAULT_PUBLISHER } from "./w
 import Traits from "../public/js/traits.js";
 import Quests from "../public/js/quests.js";
 import { mutate } from "./store.mjs";
+import { lofi as makeLofi, YETI_IMAGE } from "./lofi.mjs";
 
 // The game's own distance maths (the same file the browser runs), so the server and the game always agree
 const maxMeters = (seconds) => Traits.maxPossibleMeters(seconds) + 5;
@@ -24,8 +25,10 @@ const BOARD_SIZE = 50;
 const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 
 const PILOTS = ["rookie", "blaster", "ace"];
+// Mystic Yeti pilots: "yeti" + the NFT's number. Only a wallet that holds that Yeti on Sui mainnet can fly it.
+const YETI_RE = /^yeti([1-9][0-9]{0,4})$/;
 
-export function createApp({ store, secret, now = Date.now, env = process.env, walrus = null, sui = undefined }) {
+export function createApp({ store, secret, now = Date.now, env = process.env, walrus = null, sui = undefined, lofi = undefined, fetchImpl = (...a) => fetch(...a) }) {
   if (!secret) throw new Error("SESSION_SECRET is required");
   // Sui settings: the network players sign in on, and the arcade contract that keeps the on-chain Ranks
   const NETWORK = env.SUI_NETWORK || "testnet";
@@ -41,6 +44,15 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
   // A Sui client is only needed to check zkLogin sign-ins; made on first use
   let clientP = sui === undefined ? null : Promise.resolve(sui);
   const getClient = () => (clientP ||= suiClient(NETWORK, SUI_RPC));
+  // Lofi the Yeti holdings (Mystic Yetis and LOFI) are read from Sui mainnet, whatever network the game runs on
+  let lofiP = lofi === undefined ? null : Promise.resolve(lofi);
+  const getLofi = () => (lofiP ||= suiClient("mainnet", env.SUI_MAINNET_RPC || "").then((c) => (c ? makeLofi({ client: c }) : null)));
+  async function holdingsOf(id, opts) {
+    const l = await getLofi();
+    if (!l) throw new HttpError(503, "Can't check Lofi the Yeti holdings right now");
+    try { return await l.holdings(id, opts); }
+    catch (e) { console.error("lofi", e.message); throw new HttpError(503, "Can't reach Sui mainnet to check your Yetis. Try again."); }
+  }
 
   // ---- tokens: signed, so any server instance can check them without a database ----
   const sign = (payload) => {
@@ -127,7 +139,15 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
     const id = needPilot(req);
     if (!(await store.read(pilotKey(id))).value?.name) throw new HttpError(403, "Pick a pilot name first");
     const { pilot } = await body(req);
-    const p = PILOTS.includes(pilot) ? pilot : "rookie";
+    let p = PILOTS.includes(pilot) ? pilot : "rookie";
+    const y = typeof pilot === "string" && pilot.match(YETI_RE);
+    if (y) {
+      // Checked fresh at every take-off, so a Yeti that was sold can't be flown by its old holder
+      const h = await holdingsOf(id, { fresh: true });
+      if (!h.yetis.some((x) => x.number === Number(y[1]))) throw new HttpError(403, "Only the holder of Mystic Yeti #" + y[1] + " can fly it");
+      p = pilot;
+      await mutate(store, pilotKey(id), (v) => ({ ...v, lofi: h.tier }), { best: 0 });
+    }
     // The run id is a signed ticket (who, which pilot, when), so any server instance can check it later
     return { runId: sign({ k: "run", id, p, t0: now(), exp: now() + RUN_TTL }) };
   }
@@ -173,7 +193,7 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
       const i = b.findIndex((e) => e.id === id);
       if (i >= 0 && b[i].points >= points) return undefined;   // not a new best: the board keeps the old entry
       if (i >= 0) b.splice(i, 1);
-      b.push({ id, name, pilot: r.p, points, meters, at: now(), run: runKey.slice(5), blobId: "" });
+      b.push({ id, name, pilot: r.p, points, meters, at: now(), run: runKey.slice(5), blobId: "", lofi: rec.lofi || null });
       b.sort((a, c) => c.points - a.points || a.at - c.at);
       return b.slice(0, 100);
     }, []);
@@ -235,7 +255,7 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
 
   async function leaderboard(req) {
     const b = (await store.read("board")).value || [];
-    const entry = (e, rank) => ({ rank, username: e.name, pilot: e.pilot, points: e.points, meters: e.meters, submittedAt: e.at, blobId: e.blobId || "" });
+    const entry = (e, rank) => ({ rank, username: e.name, pilot: e.pilot, points: e.points, meters: e.meters, submittedAt: e.at, blobId: e.blobId || "", lofi: e.lofi || null });
     const id = who(req);
     let me = null;
     if (id) {
@@ -292,6 +312,32 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
     return { snapshots: list.map((x) => ({ ...x, url: store_.url(x.blobId) })) };
   }
 
+  // ---- Lofi the Yeti ----
+  // The signed-in wallet's Mystic Yetis (each one is a pilot only that wallet can fly) and its LOFI tier.
+  async function holder(req) {
+    const id = needPilot(req);
+    const h = await holdingsOf(id, { fresh: new URL(req.url).searchParams.has("fresh") });
+    await mutate(store, pilotKey(id), (v) => (v.lofi === h.tier ? undefined : { ...v, lofi: h.tier }), { best: 0 });
+    return { yetis: h.yetis.map((y) => ({ number: y.number, name: y.name, pilot: "yeti" + y.number })), lofi: h.lofi, tier: h.tier };
+  }
+  // LOFI tiers of pilots by address, for the on-chain Ranks (which only know addresses)
+  async function holderTiers(req) {
+    const list = (new URL(req.url).searchParams.get("addresses") || "").split(",").filter((a) => /^0x[0-9a-f]{64}$/.test(a)).slice(0, 100);
+    const out = {};
+    await Promise.all(list.map(async (a) => { const v = (await store.read(pilotKey(a))).value; if (v && v.lofi) out[a] = v.lofi; }));
+    return { tiers: out };
+  }
+  // Yeti art, served from our own origin so the game can draw it into its WebGL textures
+  async function yetiImage(req) {
+    const n = Number(new URL(req.url).searchParams.get("n"));
+    if (!Number.isInteger(n) || n < 1 || n > 99999) throw new HttpError(400, "Bad Yeti number");
+    let r;
+    try { r = await fetchImpl(YETI_IMAGE(n), { signal: AbortSignal.timeout(15000) }); } catch { r = null; }
+    if (!r || !r.ok) throw new HttpError(502, "Couldn't load that Yeti's image");
+    return new Response(await r.arrayBuffer(), { status: 200, headers: { "content-type": r.headers.get("content-type") || "image/png",
+      "cache-control": "public, max-age=86400, s-maxage=604800, immutable" } });
+  }
+
   // ---- router ----
   const routes = {
     "GET /api/config": config,
@@ -308,13 +354,16 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
     "GET /api/snapshot": takeSnapshot,
     "POST /api/snapshot": takeSnapshot,
     "GET /api/snapshots": listSnapshots,
+    "GET /api/holder": holder,
+    "GET /api/holder/tiers": holderTiers,
+    "GET /api/yeti/image": yetiImage,
   };
 
   async function handle(req) {
     const url = new URL(req.url);
     const fn = routes[req.method + " " + url.pathname];
     if (!fn) return json({ error: "Not found" }, 404);
-    try { return json(await fn(req)); }
+    try { const out = await fn(req); return out instanceof Response ? out : json(out); }
     catch (e) {
       if (e instanceof HttpError) return json({ error: e.message }, e.status);
       console.error(e);

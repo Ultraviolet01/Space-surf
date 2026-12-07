@@ -1010,3 +1010,16 @@ body.game-over #dist, body.game-over #distM, body.game-over #score { visibility:
 .arch-date { font-weight: 700; min-width: 96px; }
 .arch-top { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .arch-n { color: var(--muted); font-size: 12px; margin-left: 8px; }
+
+/* Lofi the Yeti: Mystic Yeti pilots (only their holder sees them) and LOFI holder badges */
+.pilot-pick { flex-wrap: wrap; max-height: 260px; overflow-y: auto; }
+.pilot-card.yeti { flex: 0 1 96px; background: linear-gradient(180deg, rgba(159,216,255,0.16), rgba(159,216,255,0.04)); }
+.pilot-card.yeti img { width: 64px; height: 64px; object-fit: cover; border: 2px solid #9fd8ff; }
+.pilot-card.yeti .pn { font-size: 13px; color: #cfeeff; }
+.pilot-card.yeti::after { content: "YETI"; position: absolute; top: 4px; right: 6px; font: 9px 'Bungee', Impact, sans-serif; color: #9fd8ff; letter-spacing: 1px; }
+.face.yeti-face { object-fit: cover; border-radius: 50%; border: 2px solid #9fd8ff; }
+.lofi-badge { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 8px; font: 9px 'Bungee', Impact, sans-serif;
+  letter-spacing: .5px; vertical-align: middle; color: #1a1a1a; background: #c98b4a; }
+.lofi-badge.t-silver { background: #cfd6de; }
+.lofi-badge.t-gold { background: #ffcf4d; }
+.lofi-badge.t-whale { background: linear-gradient(90deg, #9fd8ff, #c9a7ff); }

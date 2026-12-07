@@ -311,3 +311,49 @@ test("snapshot without the contract uses the server's board", async () => {
   assert.deepEqual(stored[0].snapshot.entries.map((e) => [e.name, e.points, e.address]), [["Solo", 70, p.address]]);
   assert.equal(stored[0].sig, null);   // no referee key set: unsigned
 });
+
+test("Mystic Yeti pilots: only the holder can fly a Yeti; LOFI tier shows on the Ranks", async () => {
+  const held = new Map();   // address -> holdings, a stand-in for Sui mainnet
+  const lofi = { holdings: async (a) => held.get(a) || { yetis: [], lofi: 0, tier: null } };
+  const img = async (url) => new Response(new Uint8Array([137, 80, 78, 71]), { headers: { "content-type": "image/png" } });
+  const { call, join, advance } = setup({ lofi, fetchImpl: img });
+  const a = await join("yeti-a", "YetiFan"), b = await join("yeti-b", "NoYeti");
+  held.set(a.address, { yetis: [{ id: "0x1", number: 4526, name: "Mystic Yeti #4526" }], lofi: 250000, tier: "silver" });
+
+  const h = await call("GET", "/api/holder", null, a.token);
+  assert.equal(h.status, 200);
+  assert.deepEqual(h.body.yetis, [{ number: 4526, name: "Mystic Yeti #4526", pilot: "yeti4526" }]);
+  assert.equal(h.body.tier, "silver");
+  assert.equal((await call("GET", "/api/holder")).status, 401);
+
+  // Someone else can't fly A's Yeti, or a Yeti nobody holds
+  assert.equal((await call("POST", "/api/run/start", { pilot: "yeti4526" }, b.token)).status, 403);
+  assert.equal((await call("POST", "/api/run/start", { pilot: "yeti1" }, a.token)).status, 403);
+  const s = await call("POST", "/api/run/start", { pilot: "yeti4526" }, a.token);
+  assert.equal(s.status, 200);
+  advance(20000);
+  const f = await call("POST", "/api/run/finish", { runId: s.body.runId, meters: 300, durationMs: 20000 }, a.token);
+  assert.equal(f.body.status, "validated");
+  const lb = await call("GET", "/api/leaderboard");
+  assert.equal(lb.body.entries[0].pilot, "yeti4526");
+  assert.equal(lb.body.entries[0].lofi, "silver");
+  const tiers = await call("GET", "/api/holder/tiers?addresses=" + a.address + "," + b.address);
+  assert.deepEqual(tiers.body.tiers, { [a.address]: "silver" });
+
+  // Selling the Yeti ends it: the next take-off is refused
+  held.set(a.address, { yetis: [], lofi: 0, tier: null });
+  assert.equal((await call("POST", "/api/run/start", { pilot: "yeti4526" }, a.token)).status, 403);
+
+});
+
+test("Yeti image proxy", async () => {
+  const seen = [];
+  const fetchImpl = async (url) => { seen.push(url); return new Response(new Uint8Array([1, 2, 3]), { headers: { "content-type": "image/png" } }); };
+  const { app } = setup({ lofi: null, fetchImpl });
+  const r = await app.handle(new Request("http://x/api/yeti/image?n=4526"));
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get("content-type"), "image/png");
+  assert.deepEqual([...new Uint8Array(await r.arrayBuffer())], [1, 2, 3]);
+  assert.equal(seen[0], "https://mysticyetinft.wal.app/images/4526.png");
+  assert.equal((await app.handle(new Request("http://x/api/yeti/image?n=abc"))).status, 400);
+});

@@ -24,7 +24,12 @@ const walrusSrv = http.createServer((req, res) => {
     res.end(JSON.stringify({ newlyCreated: { blobObject: { blobId: "E2eBlob_" + blobs.length } } }));
   });
 }).listen(3198);
-const server = await startDev({ port: 3199, env: { SUI_NETWORK: "testnet", SUI_PACKAGE: PKG, SUI_ARCADE: ARCADE, REFEREE_SEED: "11".repeat(32),
+// Stand-in Sui mainnet: the test wallet holds Mystic Yeti #4526 and some LOFI. Yeti art is a tiny stand-in PNG.
+const yetiHolder = { address: null };
+const lofi = { holdings: async (a) => (a === yetiHolder.address ? { yetis: [{ id: "0x1", number: 4526, name: "Mystic Yeti #4526" }], lofi: 2_000_000, tier: "gold" } : { yetis: [], lofi: 0, tier: null }) };
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+const fetchImpl = async () => new Response(PNG, { headers: { "content-type": "image/png" } });
+const server = await startDev({ port: 3199, lofi, fetchImpl, env: { SUI_NETWORK: "testnet", SUI_PACKAGE: PKG, SUI_ARCADE: ARCADE, REFEREE_SEED: "11".repeat(32),
   WALRUS_PUBLISHER: "http://localhost:3198", WALRUS_AGGREGATOR: "https://aggregator.example", CRON_SECRET: "e2e-cron" } });
 
 const browser = await chromium.launch({ executablePath: process.env.CHROME || undefined, args: ["--use-gl=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
@@ -36,6 +41,7 @@ await page.route(/fonts\.(googleapis|gstatic)\.com/, (r) => r.abort());
 await page.route(/sui\.io/, (r) => r.abort());   // no real chain: the Ranks fall back to the server's board
 // The stand-in wallet: signing happens in Node with a real key; transactions are recorded, not sent
 const wallet = testWallet("e2e-" + Date.now());
+yetiHolder.address = wallet.address;
 const txs = [];
 await page.exposeFunction("__suiSign", (b64) => wallet.signPersonalMessage(Buffer.from(b64, "base64")));
 await page.exposeFunction("__suiExec", (json) => { txs.push(json); return "DIGEST" + txs.length; });
@@ -73,6 +79,20 @@ await page.click("#pilotChip");
 await page.waitForFunction(() => /^Pilot_/.test(document.getElementById("pilotChipText").textContent), null, { timeout: 8000 });
 ok(await page.locator("#menuPanel.show").count() === 1 && !(await page.locator("#pilotPanel.show").count()), "Connect opens the wallet straight from home, no extra page");
 ok(true, "connected with a Sui wallet and got a pilot name: " + await page.locator("#pilotChipText").innerText());
+// Lofi the Yeti: the wallet's Mystic Yeti shows up as a pilot only it can fly
+await page.waitForSelector('.pilot-card.yeti[data-pilot="yeti4526"]', { timeout: 8000 }).catch(() => {});
+ok(await page.locator('.pilot-card.yeti[data-pilot="yeti4526"]').count() === 1, "the holder's Mystic Yeti #4526 appears as a pilot");
+await page.click('.pilot-card.yeti[data-pilot="yeti4526"]'); await page.waitForTimeout(600);
+ok(/YETI #4526/.test(await page.locator("#pilotBlurb").innerText()), "picking the Yeti makes it the pilot: " + await page.locator("#pilotBlurb").innerText());
+await shot("02b-yeti-pilot");
+const yetiStart = await page.evaluate(async () => {
+  const t = localStorage.getItem("skimlarkToken"), h = { "content-type": "application/json", authorization: "Bearer " + t };
+  const a = await fetch("/api/run/start", { method: "POST", headers: h, body: JSON.stringify({ pilot: "yeti4526" }) });
+  const b = await fetch("/api/run/start", { method: "POST", headers: h, body: JSON.stringify({ pilot: "yeti77" }) });
+  return [a.status, b.status];
+});
+ok(yetiStart[0] === 200 && yetiStart[1] === 403, "the server lets the holder fly #4526 and refuses a Yeti they don't hold: " + yetiStart);
+await page.click('.pilot-card[data-pilot="ace"]'); await page.waitForTimeout(300);
 // Tapping the name opens the pilot panel to change it
 await page.click("#pilotChip"); await page.waitForSelector("#nameBlock", { state: "visible" });
 ok((await page.locator("#walletAddr").innerText()) === wallet.address, "the panel shows the connected wallet address");

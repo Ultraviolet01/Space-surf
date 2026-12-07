@@ -266,5 +266,21 @@
     return c;
   }
 
-  root.SkimArt = { PILOTS, pilotCanvases, dotCanvas };
+  // A Mystic Yeti pilot: the holder's own NFT art, cut into a round portrait with an ice-blue rim so it sits
+  // in the rocket seat like the other riders. Same picture from every side (the art is a front view).
+  function yetiCanvases(img) {
+    const c = newCanvas(), g = c.getContext("2d"), S = c.width, R = S * 0.42, cx = S / 2, cy = S / 2;
+    g.save();
+    g.beginPath(); g.arc(cx, cy, R, 0, Math.PI * 2); g.closePath(); g.clip();
+    const w = img.naturalWidth || img.width, h = img.naturalHeight || img.height, k = Math.max((2 * R) / w, (2 * R) / h);
+    g.drawImage(img, cx - (w * k) / 2, cy - (h * k) / 2, w * k, h * k);
+    g.restore();
+    g.lineWidth = S * 0.035; g.strokeStyle = "#151515";
+    g.beginPath(); g.arc(cx, cy, R + S * 0.012, 0, Math.PI * 2); g.stroke();
+    g.lineWidth = S * 0.022; g.strokeStyle = "#9fd8ff";
+    g.beginPath(); g.arc(cx, cy, R - S * 0.004, 0, Math.PI * 2); g.stroke();
+    return { front: c, side: c, back: c };
+  }
+
+  root.SkimArt = { PILOTS, pilotCanvases, dotCanvas, yetiCanvases };
 })(window);
