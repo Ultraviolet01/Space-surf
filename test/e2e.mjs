@@ -162,7 +162,8 @@ await page.click("#questBack"); await page.click("#howBtn");
 for (let i = 0; i < 7; i++) { await page.waitForTimeout(400); await shot("11-how-" + (i + 1)); if (i < 6) await page.click("#howNext"); }
 ok(/ON SUI/i.test(await page.locator("#howPanel").innerText()) && /Walrus/.test(await page.locator("#howPanel").innerText()) && /Save on-chain/.test(await page.locator("#howPanel").innerText()), "How to play explains Sui, Walrus and saving on-chain");
 ok(!/\badena\b|gno\.land|\bgnot?\b|realm/i.test(await page.content()), "no Adena or Gno left in the page");
-ok(!(await page.locator("#howPanel").innerText()).match(/NFT|laser|Monad/i), "How to play has no NFT / laser wording");
+ok(!(await page.locator("#howPanel").innerText()).match(/laser|Monad/i), "How to play has no laser / Monad wording");
+ok(/MYSTIC YETIS/.test(await page.locator("#howPanel").innerText()) && /LOFI Whale/.test(await page.locator("#howPanel").innerText()), "How to play explains Mystic Yetis and LOFI badges");
 ok(errors.length === 0, "no page or console errors" + (errors.length ? ": " + errors.join(" | ") : ""));
 await browser.close(); server.close(); walrusSrv.close();
 console.log(failed ? failed + " check(s) failed" : "all checks passed"); process.exit(failed ? 1 : 0);
