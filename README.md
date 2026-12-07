@@ -191,3 +191,14 @@ Testnet (Sui and Walrus) is reset from time to time, which wipes the Ranks and t
 Publish the contract on mainnet, set `SUI_NETWORK=mainnet` and the new `SUI_PACKAGE` / `SUI_ARCADE`, and set
 `WALRUS_PUBLISHER`: there is no free mainnet publisher, since storing costs WAL and a little SUI. Run your own
 (`walrus publisher` with a funded wallet) or use a paid one. No code changes.
+
+## Testnet deployment
+
+| | |
+|---|---|
+| Package | `0x4630841d68a3e999abb75d76b4377d71931f9e51745f2a9f7e81607d6cba7bc5` |
+| Arcade (shared) | `0x63e151cfd98d69a017fec1e8aba90872eceb10c00c834bc7f5ed4aadd1169b72` |
+| AdminCap (owner) | `0x837eff7022032567a002b8336e24bd105166c376df593b54443c840741a40fb6` |
+| Referee pubkey | `210fbbde05a68a6040f1a682648e9f7df559f2e5820e52ae7104e6d42b8ef9cc` |
+
+Set `SUI_PACKAGE` and `SUI_ARCADE` to these on Vercel. Redeploy with `scripts/deploy-sui.mjs`.
