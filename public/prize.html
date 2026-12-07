@@ -59,7 +59,7 @@
   <section id="setup" hidden class="violet">
     <h2>Set up the pool</h2>
     <p class="muted">The prize pool isn't set up yet. This publishes the prize contract on Sui mainnet from your wallet, then creates the pool for
-      <code id="setupCoin"></code>. Your wallet gets the pool's admin key and the contract's upgrade key. It takes two approvals and a little SUI for gas. Prize mode opens once you set a run fee (Admin, below).</p>
+      <code id="setupCoin"></code>. Your wallet gets the pool's admin key and the contract's upgrade key. It takes two approvals and a little SUI for gas. The Cup opens once you set a run fee (Admin, below).</p>
     <button id="setupBtn">Publish the contract &amp; create the pool</button>
     <div id="setupStatus" class="status"></div>
     <div id="setupOut" hidden>
@@ -77,7 +77,7 @@
 
     <section id="sponsor">
       <h2>Add LOFI to the pool</h2>
-      <p class="muted">Anyone can add to the pool: sponsors, the Lofi team, fans. Deposits are the sponsor part of the prize: each week a part of it, plus every Prize mode run fee paid that week, goes to that week's top 10 Prize pilots.</p>
+      <p class="muted">Anyone can add to the pool: sponsors, the Lofi team, fans. Deposits are the sponsor part of the prize: each week a part of it, plus every Cup entry fee paid that week, goes to that week's top 10 Cup pilots.</p>
       <div class="row"><input id="depAmount" inputmode="decimal" placeholder="Amount of LOFI"><button id="depBtn">Deposit</button></div>
       <div id="depStatus" class="status"></div>
     </section>
@@ -86,10 +86,10 @@
       <h2>Admin</h2>
       <p class="muted">Your wallet holds this pool's admin key.</p>
       <h3 style="font:14px Bungee,Impact,sans-serif;margin:14px 0 0">Weekly payouts</h3>
-      <p class="muted">A week can be paid once it has ended, and only once. Winners are the top 10 of that week's Prize board. The payout is the sponsor part you choose plus every run fee paid that week, split 30 · 20 · 12 · 8 · 6 · 6 · 5 · 5 · 4 · 4%. The contract checks that every winner bought a Prize run that week.</p>
+      <p class="muted">A week can be paid once it has ended, and only once. Winners are the top 10 of that week's Cup board. The payout is the sponsor part you choose plus every run fee paid that week, split 30 · 20 · 12 · 8 · 6 · 6 · 5 · 5 · 4 · 4%. The contract checks that every winner entered a Cup run that week.</p>
       <div id="weeks"></div>
-      <h3 style="font:14px Bungee,Impact,sans-serif;margin:18px 0 0">Prize mode run fee</h3>
-      <p class="muted">What one Prize mode run costs. 0 closes Prize mode. Run fees can only ever go to that week's winners: they can't be withdrawn.</p>
+      <h3 style="font:14px Bungee,Impact,sans-serif;margin:18px 0 0">Cup entry fee (per run)</h3>
+      <p class="muted">What one Cup run costs. 0 closes the Cup. Run fees can only ever go to that week's winners: they can't be withdrawn.</p>
       <div class="row"><input id="feeAmount" inputmode="decimal" placeholder="Run fee in LOFI (0 = closed)"><button id="feeBtn">Set run fee</button></div>
       <div id="feeStatus" class="status"></div>
       <h3 style="font:14px Bungee,Impact,sans-serif;margin:18px 0 0">Withdraw sponsor funds</h3>
@@ -99,8 +99,8 @@
   </div>
   <p id="pageStatus" class="status"></p>
 </main>
-<script src="js/config.js?v=20261207o"></script>
-<script src="js/wallet.js?v=20261207o"></script>
+<script src="js/config.js?v=20261207c"></script>
+<script src="js/wallet.js?v=20261207c"></script>
 <script>
 (function () {
   const $ = (id) => document.getElementById(id);
@@ -175,7 +175,7 @@
     const when = new Date(d.startsAt).toISOString().slice(0, 10) + " → " + new Date(d.endsAt - 1).toISOString().slice(0, 10);
     const nothing = !p.winners.length;
     el.innerHTML = "<h3><span>Week " + p.week + ' <span class="muted" style="font:600 12px Chakra Petch">' + when + "</span></span>" +
-      '<span class="tag ' + (p.paid ? "paid" : nothing ? "" : "due") + '">' + (p.paid ? "PAID" : nothing ? "NO PRIZE RUNS" : "TO PAY") + "</span></h3>";
+      '<span class="tag ' + (p.paid ? "paid" : nothing ? "" : "due") + '">' + (p.paid ? "PAID" : nothing ? "NO CUP RUNS" : "TO PAY") + "</span></h3>";
     if (p.paid || nothing) return el;
     const fees = BigInt(p.feesAmount);
     const tbl = document.createElement("div");
@@ -221,7 +221,7 @@
   };
   $("feeBtn").onclick = () => {
     let a; try { a = raw($("feeAmount").value || "0"); } catch (e) { return say($("feeStatus"), e.message, "bad"); }
-    busy($("feeBtn"), $("feeStatus"), () => W.prizeSetFee(conf, me, cap, a), a ? "Run fee set to " + units(a) + " " + conf.symbol + ". Prize mode is open." : "Prize mode is closed.");
+    busy($("feeBtn"), $("feeStatus"), () => W.prizeSetFee(conf, me, cap, a), a ? "Run fee set to " + units(a) + " " + conf.symbol + ". The Cup is open." : "The Cup is closed.");
   };
   $("wdBtn").onclick = () => {
     let a; try { a = raw($("wdAmount").value); if (!a) throw new Error("Enter an amount"); } catch (e) { return say($("wdStatus"), e.message, "bad"); }

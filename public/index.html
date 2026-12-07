@@ -11,25 +11,25 @@
 <meta property="og:image" content="logo-512.png">
 <!-- Start downloading three.js and every game script at once (they still run in order, below) -->
 <link rel="preconnect" href="https://cdnjs.cloudflare.com">
-<link rel="preload" as="script" href="vendor/three.min.js?v=20261207o">
-<link rel="preload" as="script" href="js/config.js?v=20261207o">
-<link rel="preload" as="script" href="js/traits.js?v=20261207o">
-<link rel="preload" as="script" href="js/quests.js?v=20261207o">
-<link rel="preload" as="script" href="js/demo.js?v=20261207o">
-<link rel="preload" as="script" href="js/audio.js?v=20261207o">
-<link rel="preload" as="script" href="js/art.js?v=20261207o">
-<link rel="preload" as="script" href="js/looks.js?v=20261207o">
-<link rel="preload" as="script" href="js/card.js?v=20261207o">
-<link rel="preload" as="script" href="js/scenery.js?v=20261207o">
-<link rel="preload" as="script" href="js/pickups.js?v=20261207o">
-<link rel="preload" as="script" href="js/game.js?v=20261207o">
-<link rel="preload" as="script" href="js/wallet.js?v=20261207o">
-<link rel="preload" as="script" href="js/ui.js?v=20261207o">
+<link rel="preload" as="script" href="vendor/three.min.js?v=20261207c">
+<link rel="preload" as="script" href="js/config.js?v=20261207c">
+<link rel="preload" as="script" href="js/traits.js?v=20261207c">
+<link rel="preload" as="script" href="js/quests.js?v=20261207c">
+<link rel="preload" as="script" href="js/demo.js?v=20261207c">
+<link rel="preload" as="script" href="js/audio.js?v=20261207c">
+<link rel="preload" as="script" href="js/art.js?v=20261207c">
+<link rel="preload" as="script" href="js/looks.js?v=20261207c">
+<link rel="preload" as="script" href="js/card.js?v=20261207c">
+<link rel="preload" as="script" href="js/scenery.js?v=20261207c">
+<link rel="preload" as="script" href="js/pickups.js?v=20261207c">
+<link rel="preload" as="script" href="js/game.js?v=20261207c">
+<link rel="preload" as="script" href="js/wallet.js?v=20261207c">
+<link rel="preload" as="script" href="js/ui.js?v=20261207c">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&family=Chakra+Petch:wght@500;600;700&display=swap" media="print" onload="this.media='all'">
 <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&family=Chakra+Petch:wght@500;600;700&display=swap"></noscript>
-<link rel="stylesheet" href="css/style.css?v=20261207o">
+<link rel="stylesheet" href="css/style.css?v=20261207c">
 </head>
 <body>
 <!-- In-game HUD -->
@@ -150,8 +150,8 @@
     <div id="pilotPick" class="pilot-pick" role="radiogroup" aria-label="Choose your pilot"></div>
     <div id="pilotBlurb" class="pilot-blurb"></div>
     <div id="modeSwitch" class="mode-switch" role="radiogroup" aria-label="Game mode">
-      <button class="mode-opt" data-mode="free" role="radio"><b>FREE</b><span>Quests · streak · lives</span></button>
-      <button class="mode-opt" data-mode="prize" role="radio"><b>PRIZE</b><span id="modePrizeSub">Weekly LOFI prize</span></button>
+      <button class="mode-opt" data-mode="free" role="radio"><b>CRUISE</b><span>Quests · streak · lives</span></button>
+      <button class="mode-opt" data-mode="prize" role="radio"><b>CUP</b><span id="modePrizeSub">Weekly LOFI prize</span></button>
     </div>
     <button id="playBtn" class="play"><span class="play-label">PLAY</span><span class="play-sub" id="playSub"></span></button>
     <div id="playNote" class="play-note"></div>
@@ -312,13 +312,13 @@
       <button id="lbBack" class="ghost">Back</button>
       <div class="lb-title">
         <h2>RANKS</h2>
-        <div class="lb-sub" id="lbSub">THIS WEEK &middot; FREE</div>
+        <div class="lb-sub" id="lbSub">THIS WEEK &middot; CRUISE</div>
       </div>
       <button id="lbRefresh" class="ghost" title="Refresh">Refresh</button>
     </div>
     <div id="lbTabs" class="lb-tabs" role="tablist">
-      <button role="tab" data-tab="free">Free · week</button>
-      <button role="tab" data-tab="prize">Prize · week</button>
+      <button role="tab" data-tab="free">Cruise</button>
+      <button role="tab" data-tab="prize">Cup</button>
       <button role="tab" data-tab="all">All time</button>
     </div>
     <!-- Only this part scrolls: the header above and the YOU bar below stay put -->
@@ -379,7 +379,7 @@ window.addEventListener("error", function (e) {
 });
 function loadScript(src, ok, fail) {
   var s = document.createElement("script");
-  s.src = src + "?v=20261207o"; s.onload = ok; s.onerror = fail;
+  s.src = src + "?v=20261207c"; s.onload = ok; s.onerror = fail;
   document.head.appendChild(s);
 }
 function loadAll(list, done) {

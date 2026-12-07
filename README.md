@@ -222,16 +222,16 @@ winners are paid to the same address on mainnet.
 - **Weeks** run Monday 00:00 UTC to Monday 00:00 UTC (the same numbering as the weekly quests). The server keeps a weekly
   board of each pilot's best validated run (`week/<n>` in the store).
 The game has **two modes**, picked above PLAY on the home screen, each with its own **weekly board** (Ranks tabs:
-Free · week, Prize · week, All time):
+Cruise, Cup, All time). In code and the API they are `free` and `prize`:
 
-- **Free**: as before, with quests, badges, the streak and banked streak lives. Free runs go on the Free weekly board
+- **Cruise** (free): as before, with quests, badges, the streak and banked streak lives. Free runs go on the Free weekly board
   and the all-time Ranks (and can be saved on Sui testnet). No LOFI prize.
-- **Prize**: pay per run. Each run costs the pool's run fee in LOFI (`buy_run`, on mainnet, from the player's wallet);
+- **Cup** (paid entry): pay per run. Each run costs the pool's run fee in LOFI (`buy_run`, on mainnet, from the player's wallet);
   the server checks the payment's `RunBought` event before the run can take off (one run per payment, `/api/run/start`
   with `mode: "prize"`). Prize runs are plain (no banked lives, no quests, no on-chain save) and go only on the Prize
   weekly board.
 - **The prize**: each week, a part of the sponsor balance plus **every run fee paid that week**, shared by the top 10
-  of the Prize board: 30 · 20 · 12 · 8 · 6 · 6 · 5 · 5 · 4 · 4%. The sponsor part is `PRIZE_OPEN_WEEKLY` (a fixed amount
+  of the Cup board: 30 · 20 · 12 · 8 · 6 · 6 · 5 · 5 · 4 · 4%. The sponsor part is `PRIZE_OPEN_WEEKLY` (a fixed amount
   of LOFI per week, capped by the pool), or else `PRIZE_OPEN_SHARE` percent of the sponsor balance (default 10). Anyone
   can sponsor (deposit) from `/prize.html`. Run fees can never be withdrawn: they only go to that week's winners.
 - **Payout**: once a week has ended, the admin opens `/prize.html`, connects the wallet holding the pool's
@@ -245,5 +245,5 @@ Setting it up (once): open `/prize.html` with no pool configured and press **Pub
 Your wallet (on mainnet, with a little SUI for gas) publishes `move-prize` (the bytecode in `public/prize-bytecode.json`,
 built with `sui move build --dump-bytecode-as-base64` in `move-prize/`) and creates the pool; you get the `PrizeAdmin`
 and the `UpgradeCap`. Put the two ids it shows into `PRIZE_PACKAGE` and `PRIZE_POOL` and redeploy, then set a run fee
-(Admin on `/prize.html`) to open Prize mode. Contract tests:
+(Admin on `/prize.html`) to open the Cup. Contract tests:
 `cd move-prize && sui move test`.
