@@ -1083,3 +1083,64 @@ body.game-over #dist, body.game-over #distM, body.game-over #score { visibility:
   .mode-switch ~ .key-hint { display: none; }
 }
 @media (max-height: 820px) and (min-aspect-ratio: 1/1) { .play-note:not(.warn) { display: none; } }
+
+/* No wallet? A guest run / a free Cup practice run, under PLAY */
+.alt-play { display: block; width: min(320px, 100%); margin-top: 10px; padding: 6px 8px; border: 0; background: transparent; color: var(--ink);
+  font-size: 13px; letter-spacing: 0.5px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; opacity: 0.85; }
+.alt-play:hover { opacity: 1; color: var(--accent); }
+@media (max-aspect-ratio: 1/1) { .alt-play { margin-left: auto; margin-right: auto; } }
+@media (max-height: 500px) and (min-aspect-ratio: 1/1) { .alt-play { width: 220px; margin-top: 4px; font-size: 12px; padding: 2px; } }
+/* The rocket's own card in the pilot row, and showcase Yetis */
+.pilot-card.rocket-card { background: linear-gradient(180deg, rgba(255,154,60,0.16), rgba(255,154,60,0.04)); }
+.pilot-card.rocket-card::after { content: none; }
+.pilot-card.rocket-card .pn { font-size: 12px; }
+.pilot-card.yeti.demo::after { content: "TRY"; color: var(--accent); }
+.pilot-card.yeti.on::after { content: ""; }
+/* The tour card (?judge) */
+.tour { position: fixed; inset: 0; z-index: 60; display: none; align-items: center; justify-content: center; padding: 16px;
+  background: rgba(4,6,14,0.72); backdrop-filter: blur(3px); }
+.tour.show { display: flex; animation: fadeIn 0.2s ease-out; }
+.tour-box { position: relative; width: min(520px, 100%); max-height: 100%; overflow-y: auto; padding: 22px 22px 16px; border-radius: 20px;
+  background: rgba(13,19,34,0.97); border: 1px solid var(--line); box-shadow: 0 0 0 2px rgba(255,184,77,0.35), 0 20px 60px rgba(0,0,0,0.6); }
+.tour-box h2 { margin: 2px 0 6px; font: 26px 'Bungee', Impact, sans-serif; letter-spacing: 2px; color: var(--accent); }
+.tour-k { font-size: 11px; letter-spacing: 3px; color: #3fd0c9; font-weight: 700; }
+.tour-x { position: absolute; top: 10px; right: 12px; width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--line);
+  background: transparent; color: var(--ink); font-size: 22px; line-height: 1; cursor: pointer; }
+.tour-p { margin: 0 0 12px; color: var(--muted); font-size: 14px; line-height: 1.4; }
+.tour-p.small { font-size: 12px; margin: 12px 0 0; }
+.tour-steps { display: flex; flex-direction: column; gap: 8px; }
+.tour-steps button { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 14px; border: 1px solid var(--line);
+  background: rgba(255,255,255,0.03); color: var(--ink); text-align: left; cursor: pointer; transition: border-color 0.15s, transform 0.08s; }
+.tour-steps button:hover { border-color: var(--accent); transform: translateX(2px); }
+.tour-steps b { flex: 0 0 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: #2a1404;
+  font: 15px 'Bungee', Impact, sans-serif; }
+.tour-steps span { display: flex; flex-direction: column; font-size: 12.5px; color: var(--muted); line-height: 1.3; }
+.tour-steps i { font-style: normal; font-weight: 700; font-size: 15px; color: var(--ink); }
+.tour-more { display: flex; gap: 8px; margin-top: 12px; }
+.tour-more button { flex: 1 1 0; }
+/* Not much height on a wide screen: a tighter pilot row so PLAY, the guest link and the bottom bar all fit */
+@media (max-height: 820px) and (min-aspect-ratio: 1/1) {
+  .pilot-card img { width: 58px; height: 58px; }
+  .pilot-card.yeti { flex-basis: 80px; }
+  .pilot-card .pn { font-size: 13px; }
+  .pilot-blurb { margin: 8px 0 10px; }
+  .alt-play { margin-top: 6px; }
+}
+@media (max-height: 820px) and (min-aspect-ratio: 1/1) { .play { height: 66px; } .alt-play { padding: 3px 8px; } }
+/* Short phones held upright (an iPhone 13 shows 664px): everything on the home screen above the bottom bar */
+@media (max-aspect-ratio: 1/1) and (max-height: 760px) {
+  .home-main { top: 76px; }
+  .logo { margin-bottom: 4px; }
+  .logo-1, .logo-2 { font-size: min(13vw, 7.5vh); }
+  .tagline { margin: 6px auto 10px; font-size: 11px; letter-spacing: 4px; }
+  .pilot-card img { width: 50px; height: 50px; }
+  .pilot-card.yeti { flex-basis: 72px; padding: 5px 4px 6px; }
+  .pilot-card .pn { font-size: 11px; }
+  .pilot-blurb { margin: 6px 0 8px; font-size: 12px; }
+  .mode-switch { margin-bottom: 8px; }
+  .mode-opt { padding: 5px 6px; }
+  .mode-opt span { display: none; }
+  .play { height: 60px; font-size: 32px; }
+  .alt-play { margin-top: 4px; padding: 4px; }
+  .play-note { margin-top: 2px; font-size: 11.5px; }
+}
