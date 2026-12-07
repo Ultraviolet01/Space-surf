@@ -3,3 +3,4 @@ node_modules/
 .vercel/
 move/build/
 move-prize/build/
+*.mp4
