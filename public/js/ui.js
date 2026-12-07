@@ -364,13 +364,16 @@
   function buildPilotPicker() {
     const box = $("pilotPick");
     box.innerHTML = "";
-    // The wallet's Mystic Yetis, each a pilot of its own
-    S.yetis.forEach(y => {
+    // The wallet's Mystic Yetis, each a pilot of its own: one row that scrolls sideways, however many there are
+    const n = S.yetis.length;
+    $("pilotCount").textContent = n > 1 ? "MY YETIS · " + n + (n > 4 ? " · scroll ›" : "") : "";
+    $("pilotCount").style.display = n > 1 ? "" : "none";
+    S.yetis.slice().sort((a, b) => a.number - b.number).forEach(y => {
       const b = document.createElement("button");
       b.className = "pilot-card yeti"; b.dataset.pilot = y.pilot; b.setAttribute("role", "radio");
       b.style.setProperty("--pc", YETI_COLOR);
       b.title = y.name + " · only you can fly it";
-      b.innerHTML = '<img alt="" src="' + esc(yetiImageUrl(y.number)) + '"><span class="pn">#' + y.number + "</span>";
+      b.innerHTML = '<img alt="" loading="lazy" src="' + esc(yetiImageUrl(y.number)) + '"><span class="pn">#' + y.number + "</span>";
       b.onclick = () => pickPilot(y.pilot);
       box.appendChild(b);
     });
@@ -397,6 +400,8 @@
     document.querySelectorAll(".pilot-card").forEach(el => {
       const on = el.dataset.pilot === S.pilot;
       el.classList.toggle("on", on); el.setAttribute("aria-checked", on ? "true" : "false");
+      // keep the chosen Yeti in sight in the scrolling row (without scrolling the page)
+      if (on) { const box = el.parentElement; if (box.scrollWidth > box.clientWidth) box.scrollTo({ left: el.offsetLeft - box.offsetLeft - (box.clientWidth - el.offsetWidth) / 2, behavior: "smooth" }); }
     });
     $("pilotBlurb").innerHTML = "<b>" + esc(p.name) + "</b> &middot; " + esc(p.tagline);
     $("playBtn").style.setProperty("--pc", pilotColor(p.id));
