@@ -136,7 +136,7 @@ ok(/transaction/.test(hint) && /Walrus/.test(hint) && /on-chain Ranks/.test(hint
 // The weekly cron stores a Ranks snapshot on Walrus
 const snapRes = await fetch("http://localhost:3199/api/snapshot", { headers: { authorization: "Bearer e2e-cron" } }).then((r) => r.json());
 ok(snapRes.status === "stored" && blobs.length === 2 && JSON.parse(blobs[1].body).snapshot.kind === "leaderboard-snapshot", "the weekly snapshot stored the Ranks on Walrus");
-await page.click("#endLbBtn"); await page.waitForSelector("#lbPanel.show"); await page.waitForSelector("#lbArchive .arch-row", { timeout: 8000 }).catch(() => {});
+await page.click("#endLbBtn"); await page.waitForSelector("#lbPanel.show"); await page.waitForTimeout(400); ok(await page.$eval("#lbTabs .on", (b) => b.dataset.tab) === "free", "Ranks opens on this week's Free board"); await page.click('#lbTabs [data-tab="all"]'); await page.waitForSelector("#lbArchive .arch-row", { timeout: 8000 }).catch(() => {});
 await page.waitForTimeout(800); await shot("07-ranks");
 await page.evaluate(() => document.getElementById("lbScroll").scrollTo(0, 1e5)); await page.waitForTimeout(300); await shot("07b-ranks-archive");
 const runHref = await page.locator("#lbPanel .run-link").first().getAttribute("href").catch(() => null);

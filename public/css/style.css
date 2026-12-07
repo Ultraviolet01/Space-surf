@@ -1051,3 +1051,39 @@ body.game-over #dist, body.game-over #distM, body.game-over #score { visibility:
 .prize .lb-rule a { color: var(--accent); }
 .lb-status.good { color: #7ee2a8; } .lb-status.warn { color: #ff9a7a; }
 @media (max-width: 560px) { .prize-top { grid-template-columns: 1fr; } .wp-ent { flex-direction: column; align-items: stretch; } .wp-pts { display: none; } .wp-v { font-size: 24px; } }
+
+/* Free / Prize mode switch on the home screen */
+.mode-switch { display: flex; gap: 6px; width: min(320px, 100%); margin: 0 0 12px; padding: 4px; border-radius: 14px;
+  background: rgba(10,14,26,0.72); border: 1px solid var(--line); animation: rise 0.5s 0.3s ease-out both; }
+.mode-opt { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 7px 6px 6px;
+  border: 0; border-radius: 10px; background: transparent; color: var(--muted); cursor: pointer; }
+.mode-opt b { font-family: 'Bungee', Impact, sans-serif; font-weight: normal; font-size: 15px; letter-spacing: 2px; }
+.mode-opt span { font-size: 10.5px; letter-spacing: 0.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.mode-opt.on { background: var(--accent); color: #2a1404; }
+.mode-opt[data-mode="prize"].on { background: #c9a7ff; color: #1d0b3a; }
+.play { flex-direction: column; }
+.play-sub { font-family: system-ui, sans-serif; font-size: 12px; letter-spacing: 1.5px; text-transform: uppercase; opacity: 0.75; }
+.play-sub:empty { display: none; }
+.play.prize { background: #c9a7ff; color: #1d0b3a; box-shadow: 0 7px 0 #7a55b8, 0 12px 30px rgba(201,167,255,0.35); animation: rise 0.5s 0.35s ease-out both; }
+.play.prize:active { box-shadow: 0 2px 0 #7a55b8, 0 6px 16px rgba(201,167,255,0.3); }
+.play.prize .play-label { font-size: 0.8em; }
+.play-note { width: min(320px, 100%); margin-top: 10px; font-size: 12px; line-height: 1.35; color: var(--muted); min-height: 0; }
+.play-note:empty { display: none; }
+.play-note.warn { color: #ffb36b; }
+@media (max-aspect-ratio: 1/1) { .mode-switch, .play-note { margin-left: auto; margin-right: auto; } .play-note { text-align: center; } }
+@media (max-height: 500px) and (min-aspect-ratio: 1/1) { .mode-switch { width: 220px; margin-bottom: 6px; } .mode-opt span { display: none; } .play-note { display: none; } }
+/* Ranks: Free week / Prize week / All time */
+.lb-tabs { display: flex; gap: 6px; margin: -6px 0 14px; }
+.lb-tabs button { flex: 1 1 0; padding: 8px 6px; border-radius: 10px; border: 1px solid var(--line); background: rgba(13,19,34,0.8); color: var(--muted);
+  font-size: 13px; letter-spacing: 0.5px; cursor: pointer; }
+.lb-tabs button.on { background: var(--ink); color: #0b0f1c; border-color: var(--ink); }
+.lb-tabs button[data-tab="prize"].on { background: #c9a7ff; border-color: #c9a7ff; color: #1d0b3a; }
+/* Not much height: the mode switch drops its sublines and the key hint goes (the PLAY button says the fee) */
+@media (max-height: 820px) {
+  .mode-opt span { display: none; }
+  .mode-opt { padding: 6px; }
+  .mode-switch { margin-bottom: 8px; }
+  .play-note { margin-top: 6px; font-size: 11.5px; }
+  .mode-switch ~ .key-hint { display: none; }
+}
+@media (max-height: 820px) and (min-aspect-ratio: 1/1) { .play-note:not(.warn) { display: none; } }

@@ -147,7 +147,6 @@ proof (scores, quests, badges, ranks) is on Sui, and every saved run's details a
 ## Roadmap
 - Server-side replay of runs (seeded world + input log) so the referee signs only runs that were really flown.
 - Platinum badges as Sui objects (NFT trophies) in the pilot's wallet.
-- Weekly tournaments with prize pools paid out by the contract.
 - A small SDK so other games can reuse the referee + ticket + Walrus pattern.
 
 ## Run locally
@@ -222,20 +221,29 @@ winners are paid to the same address on mainnet.
 
 - **Weeks** run Monday 00:00 UTC to Monday 00:00 UTC (the same numbering as the weekly quests). The server keeps a weekly
   board of each pilot's best validated run (`week/<n>` in the store).
-- **Open prize** (free for everyone): anyone can deposit LOFI into the pool (sponsors, the Lofi team). Each week a part
-  of it goes to that week's **top 10**: 30 · 20 · 12 · 8 · 6 · 6 · 5 · 5 · 4 · 4%. How much: `PRIZE_OPEN_WEEKLY` (a fixed
-  amount of LOFI per week, capped by the pool), or else `PRIZE_OPEN_SHARE` percent of the pool (default 10).
-- **Entrants' prize** (optional paid entry): when the admin sets an entry fee, players can enter a week; all of that
-  week's fees go to the top 10 players who entered, with the same split. The contract checks each winner entered, and
-  entry fees can never be withdrawn.
+The game has **two modes**, picked above PLAY on the home screen, each with its own **weekly board** (Ranks tabs:
+Free · week, Prize · week, All time):
+
+- **Free**: as before, with quests, badges, the streak and banked streak lives. Free runs go on the Free weekly board
+  and the all-time Ranks (and can be saved on Sui testnet). No LOFI prize.
+- **Prize**: pay per run. Each run costs the pool's run fee in LOFI (`buy_run`, on mainnet, from the player's wallet);
+  the server checks the payment's `RunBought` event before the run can take off (one run per payment, `/api/run/start`
+  with `mode: "prize"`). Prize runs are plain (no banked lives, no quests, no on-chain save) and go only on the Prize
+  weekly board.
+- **The prize**: each week, a part of the sponsor balance plus **every run fee paid that week**, shared by the top 10
+  of the Prize board: 30 · 20 · 12 · 8 · 6 · 6 · 5 · 5 · 4 · 4%. The sponsor part is `PRIZE_OPEN_WEEKLY` (a fixed amount
+  of LOFI per week, capped by the pool), or else `PRIZE_OPEN_SHARE` percent of the sponsor balance (default 10). Anyone
+  can sponsor (deposit) from `/prize.html`. Run fees can never be withdrawn: they only go to that week's winners.
 - **Payout**: once a week has ended, the admin opens `/prize.html`, connects the wallet holding the pool's
   `PrizeAdmin`, checks the winners and signs `pay_week`. A week can be paid once, only after it ends, to at most 10
-  winners per prize. The server never holds a key that can move the LOFI.
-- **In the game**: the **Prize** button shows this week's prize, the live top 10 with what each would win, the countdown
-  and the entry button. `/prize.html` is also where anyone can add LOFI to the pool.
+  winners, each of whom must have bought a Prize run that week (the contract checks). The server never holds a key that
+  can move the LOFI.
+- **In the game**: the **Prize** button shows this week's prize, the run fee, the live top 10 with what each would win
+  and the countdown.
 
 Setting it up (once): open `/prize.html` with no pool configured and press **Publish the contract & create the pool**.
 Your wallet (on mainnet, with a little SUI for gas) publishes `move-prize` (the bytecode in `public/prize-bytecode.json`,
 built with `sui move build --dump-bytecode-as-base64` in `move-prize/`) and creates the pool; you get the `PrizeAdmin`
-and the `UpgradeCap`. Put the two ids it shows into `PRIZE_PACKAGE` and `PRIZE_POOL` and redeploy. Contract tests:
+and the `UpgradeCap`. Put the two ids it shows into `PRIZE_PACKAGE` and `PRIZE_POOL` and redeploy, then set a run fee
+(Admin on `/prize.html`) to open Prize mode. Contract tests:
 `cd move-prize && sui move test`.

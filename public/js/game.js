@@ -627,7 +627,7 @@
 
     function onPress() {
       if (paused) { if (!counting) resume(); return; }
-      if (state === "ready") start();
+      if (state === "ready") { if (!hooks.canStart || hooks.canStart()) start(); }
       // Retry (Space, Enter, click or tap after a crash): the UI restarts straight away if it can
       else if (state === "dead" && performance.now() > deadAt + 600) { if (hooks.onRetry) hooks.onRetry(); else toReady(); }
     }
