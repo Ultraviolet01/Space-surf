@@ -19,21 +19,57 @@
   let game;
   const S = {
     mode: null,             // "play" while a run screen is up, else null (home and the other panels)
-    pilot: PILOT_IDS()[0],  // the chosen pilot's id
+    pilot: "rookie",        // the chosen pilot's id
     name: null,             // the pilot name shown on the Ranks (optional)
     token: null,            // proves it's the same pilot to the server (issued after the Sui wallet signs in)
     address: null,          // the pilot's Sui wallet address
     runId: null, activeRunId: null, activeWait: null, sessionWait: null, startedReq: -1, runStatus: { text: "", kind: "" }, sessionReq: 0, runCounter: 0,
     quests: null,
     lastRun: null,          // the finished run, for the run card
+    yetis: [],              // the wallet's Mystic Yetis on Sui mainnet: [{ number, name, pilot }]; each one is a pilot only this wallet can fly
+    tier: null,             // the wallet's LOFI holder tier
   };
-  function PILOT_IDS() { return Art.PILOTS.map(p => p.id); }
-  const pilotInfo = id => Art.PILOTS.find(p => p.id === id) || Art.PILOTS[0];
+  // ---------- Lofi the Yeti: Mystic Yeti pilots ----------
+  const YETI_RE = /^yeti(\d+)$/, YETI_COLOR = "#9fd8ff";
+  const yetiNum = id => { const m = YETI_RE.exec(id || ""); return m ? Number(m[1]) : 0; };
+  const yetiImageUrl = n => cfg.leaderboard.apiBase + "/yeti/image?n=" + n;
+  const LOFI_TIERS = { whale: "LOFI Whale", gold: "LOFI Gold", silver: "LOFI Silver", bronze: "LOFI Bronze" };
+  function PILOT_IDS() { return Art.PILOTS.map(p => p.id).concat(S.yetis.map(y => y.pilot)); }
+  const pilotInfo = id => {
+    const n = yetiNum(id);
+    if (n) return { id, name: "YETI #" + n, tagline: "Your Mystic Yeti #" + n + ". Only its holder can fly it", shell: YETI_COLOR, yeti: n };
+    return Art.PILOTS.find(p => p.id === id) || Art.PILOTS[0];
+  };
   const PILOT_COLORS = { rookie: "#ff9a3c", blaster: "#ff4d5e", ace: "#3fd0c9" };
   const pilotColor = id => PILOT_COLORS[id] || pilotInfo(id).shell;   // pilots added later use their own colour
-  // Each pilot's three views are drawn once and reused (they are textures for the game)
+  // Each pilot's three views are drawn once and reused (they are textures for the game). A Yeti's views are drawn
+  // from its NFT art once it has loaded (loadYeti); until then the Rookie stands in.
   const views = {};
-  const pilotViews = id => views[id] || (views[id] = Art.pilotCanvases(id));
+  const pilotViews = id => views[id] || (yetiNum(id) ? Art.pilotCanvases("rookie") : (views[id] = Art.pilotCanvases(id)));
+  const yetiLoads = {};
+  function loadYeti(n) {
+    const id = "yeti" + n;
+    if (views[id]) return Promise.resolve(views[id]);
+    return yetiLoads[n] || (yetiLoads[n] = new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => { views[id] = Art.yetiCanvases(img); resolve(views[id]); };
+      img.onerror = () => { delete yetiLoads[n]; reject(new Error("Couldn't load Mystic Yeti #" + n)); };
+      img.src = yetiImageUrl(n);
+    }));
+  }
+  // After sign-in: which Mystic Yetis this wallet holds (read from Sui mainnet by the server)
+  async function loadHolder() {
+    if (!S.token) return;
+    try {
+      const r = await apiCall("/holder", null, S.token);
+      S.yetis = r.yetis || []; S.tier = r.tier || null;
+    } catch (e) { if (e.status === 401) return; S.yetis = S.yetis || []; }
+    buildPilotPicker();
+    const want = store.get(PILOT_KEY);
+    if (yetiNum(want) && PILOT_IDS().includes(want) && S.pilot !== want) pickPilot(want);
+    else if (yetiNum(S.pilot) && !PILOT_IDS().includes(S.pilot)) pickPilot("rookie");
+    else refreshHome();
+  }
 
   // ---------- Helpers ----------
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -94,6 +130,7 @@
     buildPilotPicker();
     applyPilot();
     loadAccount();
+    loadHolder();
     $("playBtn").onclick = play;
     $("pilotChip").onclick = () => (S.token ? openPilotName() : connectWallet());
     $("lbBtn").onclick = openLeaderboard;
@@ -330,9 +367,24 @@
       b.onclick = () => pickPilot(p.id);
       box.appendChild(b);
     });
+    // The wallet's Mystic Yetis, each a pilot of its own
+    S.yetis.forEach(y => {
+      const b = document.createElement("button");
+      b.className = "pilot-card yeti"; b.dataset.pilot = y.pilot; b.setAttribute("role", "radio");
+      b.style.setProperty("--pc", YETI_COLOR);
+      b.title = y.name + " · only you can fly it";
+      b.innerHTML = '<img alt="" src="' + esc(yetiImageUrl(y.number)) + '"><span class="pn">#' + y.number + "</span>";
+      b.onclick = () => pickPilot(y.pilot);
+      box.appendChild(b);
+    });
   }
-  function pickPilot(id) {
+  async function pickPilot(id) {
     if (!PILOT_IDS().includes(id)) return;
+    const n = yetiNum(id);
+    if (n && !views[id]) {
+      try { await loadYeti(n); } catch (e) { flashChip("Yeti art didn't load", e.message); return; }
+      if (!PILOT_IDS().includes(id)) return;
+    }
     S.pilot = id;
     store.set(PILOT_KEY, id);
     applyPilot();
@@ -800,6 +852,7 @@
       if (!S.name) await autoName(address);
       setStatus(st, "");
       await loadAccount();
+      await loadHolder();
       if ($("pilotPanel").classList.contains("show")) show("menuPanel");
     } catch (e) {
       const m = e.offline ? "The server isn't reachable from here. Connecting works on the deployed site." : e.message;
@@ -886,6 +939,8 @@
   function signOut() {
     if (root.SkimWallet) root.SkimWallet.disconnect();
     S.token = null; S.name = null; S.address = null; store.del(TOKEN_KEY); store.del(NAME_KEY); store.del(ADDR_KEY);
+    S.yetis = []; S.tier = null; buildPilotPicker();
+    if (yetiNum(S.pilot)) { S.pilot = "rookie"; applyPilot(); }
     Demo.reset();   // the streak and lives stay on the account, not on a signed-out device
     S.quests = Demo.view(); S.bankLives = Demo.lives();
     refreshHome(); show("menuPanel");
@@ -928,7 +983,9 @@
   function pilotFace(id) {
     const img = document.createElement("img");
     img.className = "face"; img.alt = "";
-    img.src = faceCache[id] || (faceCache[id] = dataUrl(pilotViews(PILOT_IDS().includes(id) ? id : PILOT_IDS()[0]).front));
+    const n = yetiNum(id);
+    if (n) { img.src = yetiImageUrl(n); img.classList.add("yeti-face"); return img; }
+    img.src = faceCache[id] || (faceCache[id] = dataUrl(pilotViews(Art.PILOTS.some(p => p.id === id) ? id : "rookie").front));
     return img;
   }
   // A link to the Walrus record of the run behind a Ranks entry (its best run), when it has one
@@ -938,7 +995,10 @@
     return url ? '<a class="run-link" href="' + esc(url) + '" target="_blank" rel="noopener" title="This run\'s full record on Walrus">Run ↗</a>' : "";
   }
   function entryNames(e) {
-    return '<div class="who"><span class="nm">' + esc(e.username) + '</span></div><div class="chog">' + esc(PILOT_IDS().includes(e.pilot) ? pilotInfo(e.pilot).name : "CUSTOM PILOT") + runLink(e) + "</div>";
+    const n = yetiNum(e.pilot);
+    const ship = n ? "MYSTIC YETI #" + n : Art.PILOTS.some(p => p.id === e.pilot) ? pilotInfo(e.pilot).name : "CUSTOM PILOT";
+    const tier = e.lofi && LOFI_TIERS[e.lofi] ? '<span class="lofi-badge t-' + esc(e.lofi) + '" title="Holds LOFI on Sui">' + esc(LOFI_TIERS[e.lofi]) + "</span>" : "";
+    return '<div class="who"><span class="nm">' + esc(e.username) + "</span>" + tier + '</div><div class="chog">' + esc(ship) + runLink(e) + "</div>";
   }
   function renderBoard(r) {
     const podium = $("lbPodium"), list = $("lbList"), mine = r.me && r.me.rank ? r.me.username : null;
@@ -1024,6 +1084,12 @@
           const entry = (p) => ({ rank: p.rank, username: p.name || p.address.slice(0, 6) + "…" + p.address.slice(-4), pilot: p.pilot, points: p.points, meters: p.meters, address: p.address, blobId: p.blobId });
           const mine = top.find((p) => p.address === S.address);
           r = { entries: top.slice(0, 50).map(entry), me: mine ? entry(mine) : { rank: null, username: S.name }, chain: true };
+          // LOFI holder tiers come from the server (the contract only knows addresses)
+          try {
+            const t = (await apiCall("/holder/tiers?addresses=" + r.entries.map(e => e.address).join(","))).tiers || {};
+            r.entries.forEach(e => { e.lofi = t[e.address] || null; });
+            if (r.me && mine) r.me.lofi = t[mine.address] || null;
+          } catch (e) {}
         } catch (e) { r = null; }
       }
       if (!r) r = await apiCall("/leaderboard", null, S.token);

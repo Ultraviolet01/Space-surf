@@ -202,3 +202,14 @@ Publish the contract on mainnet, set `SUI_NETWORK=mainnet` and the new `SUI_PACK
 | Referee pubkey | `210fbbde05a68a6040f1a682648e9f7df559f2e5820e52ae7104e6d42b8ef9cc` |
 
 Set `SUI_PACKAGE` and `SUI_ARCADE` to these on Vercel. Redeploy with `scripts/deploy-sui.mjs`.
+
+## Lofi the Yeti
+
+- **Mystic Yeti pilots.** When a wallet connects, the server reads Sui mainnet for the wallet's Mystic Yetis
+  (`0xb07b…1bee::mystic_yeti::MysticYeti`), both held directly and inside kiosks it owns. Each Yeti appears as its own
+  pilot (`yeti<number>`), with the NFT's art riding an icy rocket. Only the holder sees it, and the server re-checks
+  ownership at every take-off, so a sold Yeti can't be flown by its old holder. The pilot name goes on-chain as the
+  run's `ship`.
+- **LOFI holder badges.** The wallet's LOFI balance (`0xf22d…7503::LOFI::LOFI`) gives a Ranks badge:
+  Bronze 1k, Silver 100k, Gold 1M, Whale 10M.
+- Everything is read-only, and the game itself stays on testnet; a Sui address is the same on both networks.
