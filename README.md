@@ -21,9 +21,22 @@ quests and 26 badges on-chain.
 
 ---
 
+## For judges: no wallet needed
+Open **https://skimlark.vercel.app/?judge**. A short tour card opens; every step works without a wallet:
+
+1. **Fly now**: a guest run, with quests, the daily streak and streak lives (kept on this device, not ranked).
+2. **Fly a Mystic Yeti**: showcase Yetis (real Yetis, real traits and art, including one-of-ones) can be taken on a test
+   flight by anyone. Only a Yeti's holder flies it on the Ranks.
+3. **Try the Cup**: a free practice run under the weekly LOFI Cup's rules (no streak lives, no quests), not counted.
+4. **See the Ranks** (Cruise and Cup weekly boards, all-time on Sui) and **the prize** panel.
+
+With a Sui wallet on **testnet** you also get the full loop: ranked runs, saving runs on Sui with their record on
+Walrus, and your own Mystic Yetis (read from mainnet, same address) as pilots. Without the `?judge` link, the home screen
+has **No wallet? Play as guest** under PLAY and a **Tour** button at the bottom.
+
 ## How to play (2 minutes)
-1. Open **https://skimlark.vercel.app**, pick a pilot (Rookie, Blaster or Ace) and press **CONNECT & PLAY**. A Sui wallet
-   is needed to fly, because every run is saved on-chain.
+1. Open **https://skimlark.vercel.app**, pick a pilot and press **CONNECT & PLAY** (or **No wallet? Play as guest**). A
+   Sui wallet is needed for the Ranks, because ranked runs are saved on-chain.
 2. Steer with the mouse, touch or arrow keys. Dodge asteroids and debris; the speed keeps rising.
    - **1 metre = 1 point**, and every **near miss** (scraping past a rock) is **+50**.
    - **Stardust**: every 100 is an extra life. **Power-ups**: Dash, Magnet, Slow-mo, Nova, Radar, Mystery box.
@@ -143,6 +156,8 @@ proof (scores, quests, badges, ranks) is on Sui, and every saved run's details a
 - **Browser:** `npm run test:browser` plays the real game in Chromium with a stand-in Sui wallet registered through the
   Wallet Standard (signing with a real key) and a stand-in Walrus publisher: connect, fly, store on Walrus, auto-save
   (checks the exact `set_name` + `submit_run` transaction), Ranks, quests, disconnect.
+- **No wallet:** `node test/judge-look.mjs` (with `CHROME=`) walks the `?judge` tour: a guest run with a showcase Yeti, a
+  free Cup practice run, on desktop and a phone.
 
 ## Roadmap
 - Server-side replay of runs (seeded world + input log) so the referee signs only runs that were really flown.
