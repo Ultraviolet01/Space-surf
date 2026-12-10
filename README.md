@@ -9,7 +9,7 @@ quests and 26 badges on-chain.
 
 | | |
 |---|---|
-| **Play** | https://skimlark.vercel.app |
+| **Play** | https://space-surf.vercel.app |
 | **Code** | https://github.com/Ultraviolet01/space-surf |
 | **Network** | Sui testnet + Walrus testnet (free to play and to store; mainnet is one setting away, see below) |
 | **Package / Arcade object** | _set after publishing (see "Deploy the contract")_ |
@@ -22,7 +22,7 @@ quests and 26 badges on-chain.
 ---
 
 ## For judges: no wallet needed
-Open **https://skimlark.vercel.app/?judge**. A short tour card opens; every step works without a wallet:
+Open **https://space-surf.vercel.app/?judge**. A short tour card opens; every step works without a wallet:
 
 1. **Fly now**: a guest run, with quests, the daily streak and streak lives (kept on this device, not ranked).
 2. **Fly a Mystic Yeti**: showcase Yetis (real Yetis, real traits and art, including one-of-ones) can be taken on a test
@@ -35,7 +35,7 @@ Walrus, and your own Mystic Yetis (read from mainnet, same address) as pilots. W
 has **No wallet? Play as guest** under PLAY and a **Tour** button at the bottom.
 
 ## How to play (2 minutes)
-1. Open **https://skimlark.vercel.app**, pick a pilot and press **CONNECT & PLAY** (or **No wallet? Play as guest**). A
+1. Open **https://space-surf.vercel.app**, pick a pilot and press **CONNECT & PLAY** (or **No wallet? Play as guest**). A
    Sui wallet is needed for the Ranks, because ranked runs are saved on-chain.
 2. Steer with the mouse, touch or arrow keys. Dodge asteroids and debris; the speed keeps rising.
    - **1 metre = 1 point**, and every **near miss** (scraping past a rock) is **+50**.
