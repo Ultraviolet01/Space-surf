@@ -55,7 +55,7 @@
       return { id, name: "YETI #" + n, tagline: (one["Mystic Yeti"] ? "The one-of-one " + one["Mystic Yeti"] + ". " : "") + "Showcase Yeti: a test flight, not ranked", shell: YETI_COLOR, yeti: n, demo: true };
     }
     if (n) return { id, name: "YETI #" + n, tagline: "Your Mystic Yeti #" + n + ". Only its holder can fly it", shell: YETI_COLOR, yeti: n };
-    return { id: "rocket", name: "ROCKET", tagline: S.token ? "No Mystic Yeti in this wallet" : "Connect a wallet that holds a Mystic Yeti to fly as your Yeti", shell: "#ff9a3c" };
+    return { id: "rocket", name: "ROCKET", tagline: S.yetis.length ? "Tap one of your Yetis to fly it" : S.token ? "No Mystic Yeti in this wallet · tap a showcase Yeti to try one" : "Tap a Yeti to try it, or connect a wallet that holds one", shell: "#ff9a3c" };
   };
   const pilotColor = id => pilotInfo(id).shell;
   // Each pilot's three views are drawn once and reused (they are textures for the game). A Yeti's views are drawn
@@ -97,6 +97,7 @@
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   function show(panelId) {
     ["menuPanel", "pilotPanel", "lbPanel", "howPanel", "questPanel", "prizePanel"].forEach(id => $(id).classList.toggle("show", id === panelId));
+    if (panelId === "menuPanel") requestAnimationFrame(() => placeHero());
     if (panelId !== "questPanel") clearInterval(questTimer);
     if (panelId !== "prizePanel") clearInterval(prizeTimer);
     if (panelId === "menuPanel") { refreshHome(); $("questStrip").classList.remove("show"); stopReveal(); }
@@ -409,20 +410,14 @@
     const show = !S.yetis.length, list = show ? SHOWCASE : S.yetis.slice().sort((a, b) => a.number - b.number), n = list.length;
     $("pilotCount").textContent = show ? "SHOWCASE YETIS · TRY ONE" + (n > 4 ? " · scroll ›" : "") : n > 1 ? "MY YETIS · " + n + (n > 4 ? " · scroll ›" : "") : "";
     $("pilotCount").style.display = show || n > 1 ? "" : "none";
-    // The rocket first, so there's always a way back to it
-    const r = document.createElement("button");
-    r.className = "pilot-card yeti rocket-card"; r.dataset.pilot = "rocket"; r.setAttribute("role", "radio");
-    r.style.setProperty("--pc", pilotColor("rocket")); r.title = "The rocket, no passenger";
-    r.appendChild(pilotFace("rocket")); r.insertAdjacentHTML("beforeend", '<span class="pn">ROCKET</span>');
-    r.onclick = () => pickPilot("rocket");
-    if (n) box.appendChild(r);
     list.forEach(y => {
       const b = document.createElement("button");
       b.className = "pilot-card yeti" + (y.demo ? " demo" : ""); b.dataset.pilot = y.pilot; b.setAttribute("role", "radio");
       b.style.setProperty("--pc", YETI_COLOR);
-      b.title = y.demo ? y.name + " · showcase: a test flight, not ranked" : y.name + " · only you can fly it";
+      b.title = (y.demo ? y.name + " · showcase: a test flight, not ranked" : y.name + " · only you can fly it") + ". Tap again to fly the plain rocket";
       b.innerHTML = '<img alt="" loading="lazy" src="' + esc(yetiImageUrl(y.number)) + '"><span class="pn">#' + y.number + "</span>";
-      b.onclick = () => pickPilot(y.pilot);
+      // Tap the chosen Yeti again to fly the plain rocket (no card of its own)
+      b.onclick = () => pickPilot(S.pilot === y.pilot ? "rocket" : y.pilot);
       box.appendChild(b);
     });
   }
@@ -466,7 +461,21 @@
     placeHero();
   }
   // On tall screens, place the home screen rocket in the gap between PLAY and the bottom buttons
+  // Wide screens without much height (a laptop browser with its tabs and address bar): keep the whole home column
+  // between the top chips and the bottom buttons, shrinking it a little if it still doesn't fit
+  function fitHome() {
+    const main = document.querySelector(".home-main"), bar = document.querySelector(".home-bottom");
+    main.style.top = main.style.transform = main.style.transformOrigin = "";
+    if (innerWidth < innerHeight || innerHeight <= 500 || !main.offsetHeight) return;
+    const top = 64, bottom = bar.getBoundingClientRect().top - 12, room = bottom - top, h = main.offsetHeight;
+    if (h <= room && main.getBoundingClientRect().top >= top && main.getBoundingClientRect().bottom <= bottom) return;
+    const scale = Math.min(1, room / h);
+    main.style.top = (top + room / 2) + "px";
+    main.style.transformOrigin = "left center";
+    main.style.transform = "translateY(-50%) scale(" + scale.toFixed(3) + ")";
+  }
   function placeHero() {
+    fitHome();
     if (!game || innerWidth >= innerHeight) { game && game.setHeroScreenY(null); return; }
     const top = Math.max(...["playBtn", "altPlay", "playNote", "keyHint"].map(id => { const r = $(id).getBoundingClientRect(); return r.height ? r.bottom : 0; })), bottom = document.querySelector(".home-bottom").getBoundingClientRect().top;
     game.setHeroScreenY(bottom > top ? ((top + bottom) / 2) / innerHeight : null);
