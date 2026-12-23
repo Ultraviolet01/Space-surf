@@ -1156,3 +1156,7 @@ body.game-over #dist, body.game-over #distM, body.game-over #score { visibility:
 /* ENTER CUP while the Cup takes no entries: faded and flat, no glow */
 .play.closed { background: #8a7a62; color: #2a1d10; box-shadow: 0 5px 0 #50463a; animation: none; opacity: 0.72; cursor: not-allowed; filter: saturate(0.45); }
 .play.closed:hover, .play.closed:active { transform: none; box-shadow: 0 5px 0 #50463a; }
+
+/* The tour's note that every run is recorded on Sui */
+.tour-chain { margin-top: -4px; padding: 8px 10px; border-radius: 10px; background: rgba(110, 231, 168, 0.07); border: 1px solid rgba(110, 231, 168, 0.28); }
+.tour-chain b { color: var(--ok); }
