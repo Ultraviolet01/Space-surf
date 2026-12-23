@@ -2,6 +2,7 @@
 //   create(key, value)        -> true only if the key did not exist (used for unique pilot names)
 //   update(key, value, etag)  -> true only if nobody changed the key since read() gave that etag
 // Redis (Upstash, from the Vercel Marketplace) in production, shared by every function instance; a Map for local runs and tests.
+// Every key starts with "spacesurf:", so the game never reads or writes another app's keys in a shared database.
 
 export function memoryStore() {
   const m = new Map(); // key -> { value, etag }
@@ -28,7 +29,7 @@ if cjson.decode(cur)['e'] ~= ARGV[1] then return 0 end
 redis.call('SET', KEYS[1], ARGV[2])
 return 1`;
 
-export function redisStore({ url, token, prefix = "skimlark:", fetchImpl = fetch } = {}) {
+export function redisStore({ url, token, prefix = "spacesurf:", fetchImpl = fetch } = {}) {
   url = url || process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
   token = token || process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
   if (!url || !token) throw new Error("Redis is not configured: connect Upstash for Redis to the Vercel project (KV_REST_API_URL, KV_REST_API_TOKEN)");

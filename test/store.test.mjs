@@ -37,7 +37,7 @@ test("redis store: create once, update only with the current etag", async () => 
   assert.equal(await s.update("a", { n: 3 }, r.etag), true);
   assert.equal(await s.update("a", { n: 4 }, r.etag), false);   // stale etag
   assert.deepEqual((await s.read("a")).value, { n: 3 });
-  assert.ok([...up.db.keys()].every((k) => k.startsWith("skimlark:")));
+  assert.ok([...up.db.keys()].every((k) => k.startsWith("spacesurf:")));
   assert.equal(await mutate(s, "count", (v) => v + 1, 0), 1);
   assert.equal(await mutate(s, "count", (v) => v + 1, 0), 2);
 });
