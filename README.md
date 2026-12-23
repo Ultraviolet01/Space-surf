@@ -25,8 +25,8 @@ quests and 26 badges on-chain.
 Open **https://space-surf.vercel.app/?judge**. A short tour card opens; every step works without a wallet:
 
 1. **Fly now**: a guest run, with quests, the daily streak and streak lives (kept on this device, not ranked).
-2. **Fly a Mystic Yeti**: showcase Yetis (real Yetis, real traits and art, including one-of-ones) can be taken on a test
-   flight by anyone. Only a Yeti's holder flies it on the Ranks.
+2. **Fly a Mystic Yeti**: a one-off test flight on a one-of-one showcase Yeti (real Yeti, real art). Back home, the
+   rocket's rider is Lofi again. The game itself is for Mystic Yeti holders: a connected wallet without one can't play.
 3. **Try the Cup**: a free practice run under the weekly LOFI Cup's rules (no streak lives, no quests), not counted.
 4. **See the Ranks** (Cruise and Cup weekly boards, all-time on Sui) and **the prize** panel.
 
@@ -239,9 +239,15 @@ winners are paid to the same address on mainnet.
 The game has **two modes**, picked above PLAY on the home screen, each with its own **weekly board** (Ranks tabs:
 Cruise, Cup, All time). In code and the API they are `free` and `prize`:
 
-- **Cruise** (free): as before, with quests, badges, the streak and banked streak lives. Free runs go on the Free weekly board
+- **Space Surf is for Mystic Yeti holders.** A holder flies one of their own Yetis, and only those runs are ranked (the
+  server refuses a run session for any pilot that isn't a Yeti the wallet holds). If a connected wallet holds no Mystic
+  Yeti, PLAY is faded and off in both modes. Before a wallet is connected, **Lofi** (the Lofi Yeti, drawn in the
+  collection's style: white fur, headphones, Lofi hoodie) rides the rocket, so everyone sees what the game looks like,
+  and the guest run and `?judge` tour still work, unranked.
+- **Cruise** (free): quests, badges, the streak and banked streak lives. Free runs go on the Free weekly board
   and the all-time Ranks (and can be saved on Sui testnet). No LOFI prize.
-- **Cup** (paid entry): pay per run. Each run costs the pool's run fee in LOFI (`buy_run`, on mainnet, from the player's wallet);
+- **Cup** (paid entry, **Mystic Yeti holders only**): a Cup run is flown by one of the wallet's own Yetis (the server
+  checks the pilot is a Yeti the wallet holds, before it looks at the payment). Pay per run. Each run costs the pool's run fee in LOFI (`buy_run`, on mainnet, from the player's wallet);
   the server checks the payment's `RunBought` event before the run can take off (one run per payment, `/api/run/start`
   with `mode: "prize"`). Prize runs are plain (no banked lives, no quests, no on-chain save) and go only on the Prize
   weekly board.

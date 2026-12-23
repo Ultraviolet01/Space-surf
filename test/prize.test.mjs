@@ -18,8 +18,12 @@ function setup({ chain = () => ({}), paid = new Map(), env = ENV, startAt = 1_70
     async state(week, opts) { this.calls.push([week, opts]); return { sponsor: "0", runFee: String(50n * E9), totalDeposited: "0", totalPaid: "0", paid: false, fees: "0", runs: "0", players: [], ...chain(week), week }; },
     async runPayment(d, player) { const p = paid.get(d); return p && p.player === player ? { week: p.week ?? Quests.weekNumber(t), fee: String(50n * E9), run: 1 } : null; },
   };
-  const app = createApp({ store: memoryStore(), secret: "s3cret", now: () => t, env, sui: null, prize });
+  // Every test wallet holds Mystic Yeti #1 (the Cup is for Yeti holders), unless it's in `noYeti`
+  const noYeti = new Set();
+  const lofi = { holdings: async (a) => (noYeti.has(a) ? { yetis: [], lofi: 0, tier: null } : { yetis: [{ id: "0x1", number: 1, name: "Mystic Yeti #1" }], lofi: 0, tier: null }) };
+  const app = createApp({ store: memoryStore(), secret: "s3cret", now: () => t, env, sui: null, prize, lofi });
   const call = async (method, path, body, token) => {
+    if (path === "/api/run/start" && body && !("pilot" in body)) body = { ...body, pilot: "yeti1" };   // ranked runs are flown by the wallet's Yeti
     const r = await app.handle(new Request("http://x" + path, { method, headers: { "content-type": "application/json", ...(token ? { authorization: "Bearer " + token } : {}) }, body: body ? JSON.stringify(body) : undefined }));
     return { status: r.status, body: await r.json() };
   };
@@ -40,8 +44,21 @@ function setup({ chain = () => ({}), paid = new Map(), env = ENV, startAt = 1_70
     assert.equal(s.status, 200, JSON.stringify(s.body));
     return finish(p, s.body.runId, meters);
   };
-  return { call, join, fly, flyPrize, finish, prize, paid, advance: (ms) => { t += ms; }, now: () => t };
+  return { call, join, fly, flyPrize, finish, prize, paid, noYeti, advance: (ms) => { t += ms; }, now: () => t };
 }
+
+test("the Cup is for Mystic Yeti holders: no Yeti (or not your Yeti), no Cup run, and nothing paid is used", async () => {
+  const s = setup(), p = await s.join("cupless", "Cupless");
+  s.noYeti.add(p.address);
+  s.paid.set(digest(77), { player: p.address });
+  const lofiRun = await s.call("POST", "/api/run/start", { mode: "prize", payment: digest(77), pilot: "rocket" }, p.token);
+  assert.equal(lofiRun.status, 403); assert.match(lofiRun.body.error, /Mystic Yeti holders/);
+  const notMine = await s.call("POST", "/api/run/start", { mode: "prize", payment: digest(77), pilot: "yeti1" }, p.token);
+  assert.equal(notMine.status, 403);
+  assert.equal((await s.call("POST", "/api/run/start", { pilot: "rocket" }, p.token)).status, 403);   // no ranked Cruise run either
+  s.noYeti.delete(p.address);   // now holding a Yeti: the same payment still starts its run
+  assert.equal((await s.call("POST", "/api/run/start", { mode: "prize", payment: digest(77), pilot: "yeti1" }, p.token)).status, 200);
+});
 
 test("prize split matches the contract: 30/20/12/8/6/6/5/5/4/4, scaled for fewer winners, dust to first", () => {
   assert.equal(SPLIT.reduce((a, b) => a + b), 10000);

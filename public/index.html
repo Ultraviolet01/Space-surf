@@ -11,25 +11,25 @@
 <meta property="og:image" content="logo-512.png">
 <!-- Start downloading three.js and every game script at once (they still run in order, below) -->
 <link rel="preconnect" href="https://cdnjs.cloudflare.com">
-<link rel="preload" as="script" href="vendor/three.min.js?v=20261223d">
-<link rel="preload" as="script" href="js/config.js?v=20261223d">
-<link rel="preload" as="script" href="js/traits.js?v=20261223d">
-<link rel="preload" as="script" href="js/quests.js?v=20261223d">
-<link rel="preload" as="script" href="js/demo.js?v=20261223d">
-<link rel="preload" as="script" href="js/audio.js?v=20261223d">
-<link rel="preload" as="script" href="js/art.js?v=20261223d">
-<link rel="preload" as="script" href="js/looks.js?v=20261223d">
-<link rel="preload" as="script" href="js/card.js?v=20261223d">
-<link rel="preload" as="script" href="js/scenery.js?v=20261223d">
-<link rel="preload" as="script" href="js/pickups.js?v=20261223d">
-<link rel="preload" as="script" href="js/game.js?v=20261223d">
-<link rel="preload" as="script" href="js/wallet.js?v=20261223d">
-<link rel="preload" as="script" href="js/ui.js?v=20261223d">
+<link rel="preload" as="script" href="vendor/three.min.js?v=20261223i">
+<link rel="preload" as="script" href="js/config.js?v=20261223i">
+<link rel="preload" as="script" href="js/traits.js?v=20261223i">
+<link rel="preload" as="script" href="js/quests.js?v=20261223i">
+<link rel="preload" as="script" href="js/demo.js?v=20261223i">
+<link rel="preload" as="script" href="js/audio.js?v=20261223i">
+<link rel="preload" as="script" href="js/art.js?v=20261223i">
+<link rel="preload" as="script" href="js/looks.js?v=20261223i">
+<link rel="preload" as="script" href="js/card.js?v=20261223i">
+<link rel="preload" as="script" href="js/scenery.js?v=20261223i">
+<link rel="preload" as="script" href="js/pickups.js?v=20261223i">
+<link rel="preload" as="script" href="js/game.js?v=20261223i">
+<link rel="preload" as="script" href="js/wallet.js?v=20261223i">
+<link rel="preload" as="script" href="js/ui.js?v=20261223i">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&family=Chakra+Petch:wght@500;600;700&display=swap" media="print" onload="this.media='all'">
 <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&family=Chakra+Petch:wght@500;600;700&display=swap"></noscript>
-<link rel="stylesheet" href="css/style.css?v=20261223d">
+<link rel="stylesheet" href="css/style.css?v=20261223i">
 </head>
 <body>
 <!-- In-game HUD -->
@@ -150,9 +150,8 @@
     <div id="pilotPick" class="pilot-pick" role="radiogroup" aria-label="Choose your pilot"></div>
     <div id="pilotBlurb" class="pilot-blurb"></div>
     <div id="modeSwitch" class="mode-switch" role="radiogroup" aria-label="Game mode">
-      <button class="mode-opt" data-mode="free" role="radio"><b>CRUISE</b><span>Quests · streak</span></button>
+      <button class="mode-opt" data-mode="free" role="radio"><b>CRUISE</b><span>Quests · streak · lives</span></button>
       <button class="mode-opt" data-mode="prize" role="radio"><b>CUP</b><span id="modePrizeSub">Weekly LOFI prize</span></button>
-      <button class="mode-opt" data-mode="practice" role="radio"><b>PRACTICE</b><span>Any Yeti · not ranked</span></button>
     </div>
     <button id="playBtn" class="play"><span class="play-label">PLAY</span><span class="play-sub" id="playSub"></span></button>
     <button id="altPlay" class="alt-play" style="display:none"></button>
@@ -192,7 +191,7 @@
     <p class="tour-p">Everything below works without a wallet. Steer with the mouse or arrow keys (drag on a phone). Dodge, grab Stardust, survive.</p>
     <div class="tour-steps">
       <button id="tourGuest"><b>1</b><span><i>Fly now</i>A guest run, with quests, the streak and streak lives</span></button>
-      <button id="tourYeti"><b>2</b><span><i>Fly a Mystic Yeti</i>Practice: a one-of-one Yeti rides your rocket, drawn from its traits</span></button>
+      <button id="tourYeti"><b>2</b><span><i>Fly a Mystic Yeti</i>A test flight: a one-of-one Yeti rides your rocket, drawn from its traits</span></button>
       <button id="tourCup"><b>3</b><span><i>Try the Cup</i>A free practice run under the weekly LOFI Cup's rules</span></button>
       <button id="tourRanks"><b>4</b><span><i>See the Ranks</i>Cruise and Cup weekly boards, and the all-time board on Sui</span></button>
       <button id="tourPrize"><b>5</b><span><i>See the prize</i>This week's LOFI prize and who's winning it</span></button>
@@ -407,7 +406,7 @@ window.addEventListener("error", function (e) {
 });
 function loadScript(src, ok, fail) {
   var s = document.createElement("script");
-  s.src = src + "?v=20261223d"; s.onload = ok; s.onerror = fail;
+  s.src = src + "?v=20261223i"; s.onload = ok; s.onerror = fail;
   document.head.appendChild(s);
 }
 function loadAll(list, done) {

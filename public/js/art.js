@@ -1,6 +1,6 @@
 /*
  * Pilot artwork, drawn onto 256x256 canvases that the game uses as textures.
- * The only pilots are Mystic Yetis (yetiCanvases, from the holder's NFT art); without one the seat is empty.
+ * Pilots: Mystic Yetis (yetiCanvases, from the holder's NFT art), or without one Lofi, the built-in Yeti (pilotCanvases).
  */
 (function (root) {
   const SIZE = 256;
@@ -11,9 +11,13 @@
     return c;
   }
 
-  // No built-in pilots: a rocket flies with an empty seat unless its player holds a Mystic Yeti (see yetiCanvases)
+  // The built-in pilot: Lofi, a Yeti drawn from traits (js/yeti-art.js), rides the rocket for anyone without a Mystic Yeti
   const PILOTS = [];
-  function pilotCanvases() { const c = newCanvas(); return { front: c, side: c, back: c }; }
+  function pilotCanvases() {
+    const YA = root.SkimYetiArt;
+    if (!YA) { const c = newCanvas(); return { front: c, side: c, back: c }; }
+    return { front: YA.draw("front", YA.LOFI, 0), side: YA.draw("side", YA.LOFI, 0), back: YA.draw("back", YA.LOFI, 0) };
+  }
 
   function dotCanvas() {
     const c = document.createElement("canvas");

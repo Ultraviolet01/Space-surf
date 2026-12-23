@@ -67,10 +67,7 @@ const flying = () => page.evaluate(() => SkimUI._game().state);
 await page.goto("http://localhost:3199/#test", { waitUntil: "load" });
 await page.waitForSelector("#playBtn", { timeout: 20000 });
 await page.waitForTimeout(1500); await shot("01-home");
-ok((await page.locator(".pilot-card").count()) === 0, "before connecting, Cruise: no Yeti pilots, just the rocket");
-await page.click('.mode-opt[data-mode="practice"]'); await page.waitForTimeout(400);
-ok((await page.locator(".pilot-card.yeti:not(.demo)").count()) === 0 && (await page.locator(".pilot-card.demo").count()) >= 8, "Practice: the showcase Yetis to try, no owned Yeti pilots");
-await page.click('.mode-opt[data-mode="free"]'); await page.waitForTimeout(400);
+ok((await page.locator(".pilot-card").count()) === 0 && /LOFI/.test(await page.$eval("#pilotBlurb", (e) => e.innerText)), "before connecting: no Yeti cards, the Lofi Yeti rides");
 ok(!(await page.locator("#menuPanel >> text=/NFT|laser/i").count()), "no NFT / laser wording on the Cruise home screen");
 ok(/CONNECT & PLAY/.test(await page.locator("#playBtn").innerText()), "PLAY asks for a wallet first: " + await page.locator("#playBtn").innerText());
 
@@ -148,6 +145,19 @@ const arch = await page.locator("#lbArchive").innerText();
 ok(/PAST WEEKS/.test(arch) && /Smoke_/.test(arch) && /Snapshot/.test(arch), "Ranks shows past weeks from Walrus: " + arch.replace(/\n/g, " "));
 ok(/Smoke_/.test(await page.locator("#lbList").innerText() + await page.locator("#lbPodium").innerText()), "ranks lists the pilot");
 await page.click("#lbBack");
+
+// A connected wallet with no Mystic Yeti: Space Surf is for holders, so PLAY is faded and can't be pressed, in Cruise and the Cup
+yetiHolder.address = "nobody"; await page.reload({ waitUntil: "load" }); await page.waitForTimeout(2500);
+for (const m of ["free", "prize"]) {
+  await page.click(`.mode-opt[data-mode="${m}"]`); await page.waitForTimeout(300);
+  ok(await page.$eval("#playBtn", (b) => b.disabled && b.classList.contains("closed")) && /holders/.test(await page.locator("#playNote").innerText())
+    && !(await page.locator("#altPlay").isVisible()), "no Yeti in the wallet: " + m + " PLAY is faded and off, no guest or practice link");
+}
+await page.keyboard.press("Space"); await page.waitForTimeout(500);
+ok(await page.locator("#menuPanel.show").count() === 1, "no Yeti: SPACE doesn't start a run either");
+await shot("07c-no-yeti");
+await page.click('.mode-opt[data-mode="free"]');
+yetiHolder.address = wallet.address; await page.reload({ waitUntil: "load" }); await page.waitForTimeout(2500);
 
 // Signing out (Disconnect) and back to a fresh page
 await page.click("#pilotChip"); await page.waitForSelector("#signOut", { state: "visible" });

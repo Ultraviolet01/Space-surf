@@ -7,7 +7,10 @@ const { chromium } = createRequire(import.meta.url)("playwright-core");
 const OUT = process.env.OUT || "/tmp";
 const wallet = testWallet("look-" + Date.now());
 const traits = { "Rarity Tier": "Tier 4", "Accessories": "Sui Basketball Jersey", "Head Gear": "Cowboy Hat", "Eyes": "Normal", "Mouth": "Blue Yelling", "Face Pads": "Pink", "Fur": "Tie Dye" };
-const lofi = { holdings: async (a) => (a === wallet.address ? { yetis: [{ id: "0x1", number: 4526, name: "Mystic Yeti #4526", traits }], lofi: 0, tier: null } : { yetis: [], lofi: 0, tier: null }) };
+// You hold Yeti #4526; each sample pilot holds a Yeti of its own (ranked runs are flown by a held Yeti)
+const crewYeti = new Map();
+const lofi = { holdings: async (a) => (a === wallet.address ? { yetis: [{ id: "0x1", number: 4526, name: "Mystic Yeti #4526", traits }], lofi: 0, tier: null }
+  : crewYeti.has(a) ? { yetis: [{ id: "0x2", number: crewYeti.get(a), name: "Mystic Yeti #" + crewYeti.get(a) }], lofi: 0, tier: null } : { yetis: [], lofi: 0, tier: null }) };
 const E9 = 1_000_000_000n, FEE = 250n * E9;
 const week = Math.floor((Math.floor(Date.now() / 86400000) + 3) / 7);
 const paid = new Map();   // digest -> player: the stand-in chain's Prize runs
@@ -29,11 +32,13 @@ async function pilot(w, name) {
 }
 const names = ["Nova_K", "YetiRider", "Comet99", "SnowDrift", "LofiLoop", "Astra", "Pebble", "Zed_X", "Moonwalk", "Rocketeer", "Frosty", "Orbit7"];
 const crew = names.map((n) => [testWallet("pz-" + n), n]);
+crew.forEach(([w], i) => crewYeti.set(w.address, 100 + i));
 // Everyone flies a Free run; most also buy a Prize run (two for some)
 const runs = (await Promise.all([...crew, [wallet, "You_Pilot"]].map(async ([w, n], i) => {
   const t = await pilot(w, n);
-  const out = [{ t, i, runId: (await post("/run/start", { pilot: "rocket" }, t)).runId }];
-  if (i % 4 !== 3) out.push({ t, i, prize: true, runId: (await post("/run/start", { pilot: "rocket", mode: "prize", payment: digest(i) }, t)).runId });
+  const yeti = "yeti" + (w === wallet ? 4526 : crewYeti.get(w.address));
+  const out = [{ t, i, runId: (await post("/run/start", { pilot: yeti }, t)).runId }];
+  if (i % 4 !== 3) out.push({ t, i, prize: true, runId: (await post("/run/start", { pilot: yeti, mode: "prize", payment: digest(i) }, t)).runId });
   return out;
 }))).flat();
 await new Promise((r) => setTimeout(r, 6500));

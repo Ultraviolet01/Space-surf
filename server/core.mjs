@@ -152,11 +152,13 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
     const id = needPilot(req);
     if (!(await store.read(pilotKey(id))).value?.name) throw new HttpError(403, "Pick a pilot name first");
     const { pilot, mode, payment } = await body(req);
-    // Prize mode: every run is paid for on Sui mainnet first (prize::buy_run). One payment = one run.
-    let prize = null;
-    if (mode === "prize") prize = await prizeRunFor(id, payment);
     let p = "rocket";
     const y = typeof pilot === "string" && pilot.match(YETI_RE);
+    // The Ranks and the Cup are for Mystic Yeti holders: a ranked run (Cruise or Cup) is flown by one of the wallet's
+    // own Yetis (checked below, before any payment, so nobody is turned away after paying). Anyone can fly Cruise with
+    // Lofi, the built-in Yeti, but those runs stay off the Ranks (the game doesn't ask for a run session for them).
+    if (!y) throw new HttpError(403, mode === "prize" ? "The Cup is for Mystic Yeti holders: pick one of your Yetis to enter"
+      : "The Ranks are for Mystic Yeti holders: fly one of your Yetis to get ranked");
     if (y) {
       // Checked fresh at every take-off, so a Yeti that was sold can't be flown by its old holder
       const h = await holdingsOf(id, { fresh: true });
@@ -164,6 +166,9 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
       p = pilot;
       await mutate(store, pilotKey(id), (v) => ({ ...v, lofi: h.tier }), { best: 0 });
     }
+    // Prize mode: every run is paid for on Sui mainnet first (prize::buy_run). One payment = one run.
+    let prize = null;
+    if (mode === "prize") prize = await prizeRunFor(id, payment);
     if (prize && prize.runId) return { runId: prize.runId, mode: "prize", week: prize.week, again: true };
     // The run id is a signed ticket (who, which pilot, when, which mode), so any server instance can check it later
     const runId = sign({ k: "run", id, p, t0: now(), exp: now() + RUN_TTL, ...(prize ? { m: "prize", w: prize.week, pay: prize.digest } : {}) });

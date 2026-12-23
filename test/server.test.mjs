@@ -10,8 +10,13 @@ const NET_OFF = { sui: null };   // no Sui client: plain-key sign-ins are checke
 
 function setup(extra = {}, startAt = 1_700_000_000_000) {
   let t = startAt;
-  const app = createApp({ store: memoryStore(), secret: "s3cret", now: () => t, env: {}, ...NET_OFF, ...extra });
+  // Ranked runs are flown by a Mystic Yeti the wallet holds: unless a test brings its own, every test wallet holds Yeti #1,
+  // and a run named after any other pilot is flown by it
+  const own = !("lofi" in extra);
+  const lofi = own ? { holdings: async () => ({ yetis: [{ id: "0x1", number: 1, name: "Mystic Yeti #1" }], lofi: 0, tier: null }) } : extra.lofi;
+  const app = createApp({ store: memoryStore(), secret: "s3cret", now: () => t, env: {}, ...NET_OFF, ...extra, lofi });
   const call = async (method, path, body, token) => {
+    if (own && path === "/api/run/start" && body && !/^yeti\d+$/.test(body.pilot || "")) body = { ...body, pilot: "yeti1" };
     const r = await app.handle(new Request("http://x" + path, { method, headers: { "content-type": "application/json", ...(token ? { authorization: "Bearer " + token } : {}) }, body: body ? JSON.stringify(body) : undefined }));
     return { status: r.status, body: await r.json() };
   };
@@ -24,6 +29,17 @@ function setup(extra = {}, startAt = 1_700_000_000_000) {
   const join = async (label, name) => { const a = await login(label); const n = await call("POST", "/api/pilot", { name }, a.body.token); return { token: a.body.token, address: a.body.address, status: n.status, body: n.body }; };
   return { app, call, join, login, advance: (ms) => { t += ms; } };
 }
+
+test("the Ranks are for Mystic Yeti holders: a run without a held Yeti gets no run session (Cruise with Lofi stays unranked)", async () => {
+  const held = new Map();
+  const { call, join } = setup({ lofi: { holdings: async (a) => held.get(a) || { yetis: [], lofi: 0, tier: null } } });
+  const p = await join("lofi-only", "LofiOnly");
+  const r = await call("POST", "/api/run/start", { pilot: "rocket" }, p.token);
+  assert.equal(r.status, 403); assert.match(r.body.error, /Mystic Yeti holders/);
+  assert.equal((await call("POST", "/api/run/start", {}, p.token)).status, 403);
+  held.set(p.address, { yetis: [{ id: "0x9", number: 9, name: "Mystic Yeti #9" }], lofi: 0, tier: null });
+  assert.equal((await call("POST", "/api/run/start", { pilot: "yeti9" }, p.token)).status, 200);
+});
 
 test("Sui sign-in: the wallet signs a challenge, the address becomes the pilot", async () => {
   const { call, login, advance } = setup();
@@ -90,7 +106,7 @@ test("on-chain: a validated run is sealed: stored on Walrus, then a signed ticke
   assert.equal(Buffer.from(t.prefix).toString(), "spacesurf:v1");
   assert.equal(t.arcade, ARCADE); assert.equal(t.player, p.address);
   assert.equal(Buffer.from(t.run_id).toString("hex"), f.chain.run);
-  assert.deepEqual([t.meters, t.near_misses, t.ship, t.lives_used, t.zone, t.blob_id], ["300", "2", "rocket", "0", "1", "blob_1"]);
+  assert.deepEqual([t.meters, t.near_misses, t.ship, t.lives_used, t.zone, t.blob_id], ["300", "2", "yeti1", "0", "1", "blob_1"]);
   assert.deepEqual(t.days, [t.day]);
   assert.ok(crypto.verify(null, Buffer.from(s1.ticket, "hex"), pub, Buffer.from(s1.sig, "hex")));
   // sealing again gives the same ticket and doesn't store a second blob

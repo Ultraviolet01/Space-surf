@@ -5,7 +5,8 @@
  * Every Yeti is a stack of its traits (Fur, Head Gear, Accessories, Eyes, Mouth, Face Pads), so each trait is
  * drawn here once per view and a Yeti's views are built from its own traits. Canvas is 256x256: the rider sits
  * in the rocket seat with the shoulders at the bottom edge.
- *   draw(view, traits, number) -> canvas       view: "side" (facing left) or "back"
+ *   draw(view, traits, number) -> canvas       view: "side" (facing left), "back" or "front" (portrait)
+ *   LOFI: the traits of the built-in Lofi Yeti, who rides the rocket for anyone without a Mystic Yeti
  */
 (function (root) {
   const SIZE = 256, INK = "#151515", OUT = 6;
@@ -647,6 +648,45 @@
     if (o.over) { g.save(); g.translate(10, 0); o.over(p, g); g.restore(); }
   }
 
+  // Front view: a portrait for the game over card and the run card. Only the built-in Lofi Yeti uses it (an NFT
+  // Yeti's front view is its own art), so it draws the traits Lofi wears: any fur, face pads, lips, headphones, hoodie.
+  function front(g, p, t) {
+    const fur = furFill(t["Fur"]), muzzle = furOf(t["Fur"]).muzzle, pad = PADS[t["Face Pads"]] || PADS.Pink;
+    const lip = LIP[String(t["Mouth"] || "").split(" ")[0]] || LIP.Pink;
+    const hoodie = t["Accessories"] === "Lofi Hoodie";
+    // shoulders, in the hoodie (with its hood behind the neck and two drawstrings) or bare fur
+    p.shape(hoodie ? "#3e70b6" : fur, () => { g.moveTo(24, 256); g.quadraticCurveTo(28, 204, 80, 192); g.lineTo(176, 192); g.quadraticCurveTo(228, 204, 232, 256); });
+    if (hoodie) {
+      p.shape("#335f9e", () => { g.ellipse(128, 198, 60, 16, 0, 0, Math.PI * 2); });
+      p.line([110, 206, 109, 222, 108, 240], 3, "#eef2fa"); p.line([146, 206, 147, 222, 148, 240], 3, "#eef2fa");
+    }
+    // ears, then the shaggy head
+    p.shape(muzzle, () => { g.ellipse(46, 112, 18, 24, -0.3, 0, Math.PI * 2); }, 5);
+    p.shape(muzzle, () => { g.ellipse(210, 112, 18, 24, 0.3, 0, Math.PI * 2); }, 5);
+    p.shape(fur, () => shag(g, 128, 114, 82, 80, 36, 0, Math.PI * 2, 0.2));
+    // the face: pad colour round the eyes, the lower face in the fur's muzzle colour
+    p.shape((g2) => { g2.fillStyle = muzzle; g2.fillRect(0, 0, SIZE, SIZE); g2.fillStyle = pad; g2.fillRect(0, 0, SIZE, 138); }, () => { g.ellipse(128, 132, 58, 56, 0, 0, Math.PI * 2); });
+    // eyes under heavy lids: sleepy, lofi
+    for (const x of [104, 152]) {
+      p.shape("#ffffff", () => { g.ellipse(x, 120, 15, 13, 0, 0, Math.PI * 2); }, 4);
+      g.fillStyle = INK; g.beginPath(); g.ellipse(x, 124, 6, 7, 0, 0, Math.PI * 2); g.fill();
+      p.shape(pad, () => { g.moveTo(x - 18, 121); g.quadraticCurveTo(x, 98, x + 18, 121); g.quadraticCurveTo(x, 114, x - 18, 121); }, 4);
+    }
+    // pig snout and big lips
+    p.shape(pad, () => { g.ellipse(128, 148, 20, 14, 0, 0, Math.PI * 2); }, 5);
+    g.fillStyle = INK; for (const x of [121, 135]) { g.beginPath(); g.ellipse(x, 148, 3.5, 5, 0, 0, Math.PI * 2); g.fill(); }
+    p.shape(lip, () => { g.ellipse(128, 172, 28, 13, 0, 0, Math.PI * 2); }, 5);
+    p.line([104, 172, 128, 178, 152, 172], 4);
+    if (t["Head Gear"] === "Headphones") {
+      p.shape("#2a2c33", () => { g.moveTo(40, 112); g.quadraticCurveTo(38, 20, 128, 18); g.quadraticCurveTo(218, 20, 216, 112); g.lineTo(204, 112);
+        g.quadraticCurveTo(206, 32, 128, 30); g.quadraticCurveTo(50, 32, 52, 112); });
+      for (const x of [42, 214]) { p.shape("#2a2c33", () => { g.ellipse(x, 120, 20, 30, 0, 0, Math.PI * 2); }); p.shape("#ff9a3c", () => { g.ellipse(x, 120, 9, 17, 0, 0, Math.PI * 2); }, 3); }
+    }
+  }
+
+  // The built-in pilot for anyone without a Mystic Yeti: Lofi, a white Yeti in headphones and the Lofi hoodie
+  const LOFI = { "Fur": "White", "Face Pads": "Pink", "Mouth": "Pink Smile", "Eyes": "Normal", "Head Gear": "Headphones", "Accessories": "Lofi Hoodie" };
+
   // img: the Yeti's NFT art, used for one-of-ones (which have no Fur trait)
   function draw(view, traits, number, img) {
     const c = newCanvas(), g = c.getContext("2d"), p = pen(g);
@@ -655,10 +695,10 @@
     artFur = FUR[t["Fur"]] ? null : one && one.fur ? one.fur : img ? (() => { try { return furFromArt(img); } catch (e) { return null; } })() : null;
     if (one && one.ink) ink = one.ink;
     if (one && one.glow) { g.shadowColor = one.glow; g.shadowBlur = 12; }
-    try { (view === "back" ? back : threeQuarter)(g, p, t, number); }
+    try { (view === "back" ? back : view === "front" ? front : threeQuarter)(g, p, t, number); }
     finally { artFur = null; one = null; ink = INK; }
     return c;
   }
 
-  root.SkimYetiArt = { draw, FUR, HEAD, OUTFIT, PADS, ONE };
+  root.SkimYetiArt = { draw, LOFI, FUR, HEAD, OUTFIT, PADS, ONE };
 })(window);
