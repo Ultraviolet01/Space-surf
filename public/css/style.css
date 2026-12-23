@@ -317,7 +317,7 @@ th { color: var(--muted); font-weight: normal; }
   .pod.r1 .big { font-size: 19px; }
   .lb-row { padding: 8px 10px; gap: 8px; }
   .lb-row .big, .lb-me .big { font-size: 16px; }
-  #lbRefresh { display: none; }
+  /* #lbRefresh is a small icon on phones (see the layout fixes at the end) */
 }
 
 /* ---------- Run card ---------- */
@@ -1166,3 +1166,48 @@ body.game-over #dist, body.game-over #distM, body.game-over #score { visibility:
 /* The tour's note that every run is recorded on Sui */
 .tour-chain { margin-top: -4px; padding: 8px 10px; border-radius: 10px; background: rgba(110, 231, 168, 0.07); border: 1px solid rgba(110, 231, 168, 0.28); }
 .tour-chain b { color: var(--ok); }
+
+/* ---------- Phones and tablets: layout fixes ---------- */
+.refresh-btn { display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+.refresh-btn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.lb-head > button { flex: 0 0 auto; }
+.lb-title { flex: 1 1 auto; min-width: 0; }
+@media (max-width: 420px) {
+  /* Ranks and Quests: the title shrinks so Back and Refresh both stay on screen */
+  .lb-title h2 { font-size: 24px; letter-spacing: 1px; }
+  .lb-head { gap: 8px; }
+  .lb-head > button { padding: 8px 10px; }
+  .rf-label { display: none; }
+  /* How to play: smaller dots so Prev, the dots and Next/PLAY fit on one row */
+  .how-dots { gap: 4px; }
+  .how-dots .how-dot { width: 7px; height: 7px; }
+  .how-dots .how-dot.on { width: 16px; }
+  .how-nav > button { padding-left: 12px; padding-right: 12px; }
+  #howNext.how-play { font-size: 15px; }
+}
+@media (max-width: 340px) { .panel .wrap { padding: 14px; } }
+/* Ready screen on portrait phones: smaller text, so it ends above the rocket */
+@media (max-width: 600px) and (max-aspect-ratio: 1/1) {
+  #msg { font-size: 17px; line-height: 1.3; }
+  #msg .sub { font-size: 13px; margin-top: 4px; }
+}
+/* Tablets: the quest list moves down to the bottom left, clear of the ready text */
+@media (min-width: 761px) and (max-width: 1180px) and (min-height: 521px) {
+  #questStrip { top: auto; bottom: 86px; }
+}
+/* Narrow cards (tablets, phones on their side): the short share label, on one line */
+@media (max-width: 900px), (max-height: 520px) { .sb-long { display: none; } .sb-short { display: inline; } }
+/* Phones on their side (short screens): the logo and Play stack on the left below the top chips,
+   and the home buttons make a column on the right, clear of Play */
+@media (max-height: 500px) and (min-aspect-ratio: 1/1) {
+  .home-main { top: 58px; transform: none; width: min(420px, 50vw); }
+  .logo-1, .logo-2 { font-size: 10.5vh; }
+  .logo { margin-bottom: 2px; }
+  .tagline { display: none; }
+  .pilot-blurb { white-space: normal; font-size: 12px; line-height: 1.3; margin: 4px 0 8px; min-height: 0; }
+  .play { padding: 8px 0 6px; font-size: 24px; height: auto; }
+  #msg { width: calc(100vw - 200px); }
+  .home-bottom { left: auto; right: 12px; top: 64px; bottom: auto; flex-direction: column; gap: 6px; transform: none; }
+  .icon-btn { padding: 6px 12px 6px 9px; font-size: 13px; gap: 7px; border-radius: 11px; }
+  .icon-btn svg { width: 18px; height: 18px; }
+}

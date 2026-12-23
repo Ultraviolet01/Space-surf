@@ -83,7 +83,20 @@
     }));
   }
   // After sign-in: which Mystic Yetis this wallet holds (read from Sui mainnet by the server)
-  async function loadHolder() {
+  function loadHolder() {
+    if (!S.holderReq) S.holderReq = readHolder().finally(() => { S.holderReq = null; });
+    return S.holderReq;
+  }
+  // Play while the wallet's Yetis are still loading: wait for them first, so a holder's run (a paid Cup run above all)
+  // never takes off with Lofi in the seat. True once it's fine to go on.
+  async function holderReady() {
+    if (!S.token || S.holderLoaded) return true;
+    const note = $("playNote"), was = note.textContent;
+    note.textContent = "Checking your Yetis…";
+    try { await loadHolder(); } finally { if (note.textContent === "Checking your Yetis…") note.textContent = was; }
+    return !!S.token && $("menuPanel").classList.contains("show") && !noYeti();
+  }
+  async function readHolder() {
     if (!S.token) return;
     try {
       const r = await apiCall("/holder", null, S.token);
@@ -434,7 +447,9 @@
     if (!PILOT_IDS().includes(id)) return;
     const n = yetiNum(id);
     if (n && !views[id]) {
-      try { await loadYeti(n); } catch (e) { flashChip("Yeti art didn't load", e.message); return; }
+      // The art is only the look: if it doesn't load, the Yeti still takes the seat (and its runs still count for it),
+      // drawn as Lofi for now. The art is tried again next time it's picked.
+      try { await loadYeti(n); } catch (e) { flashChip("Yeti art didn't load", e.message); }
       if (!PILOT_IDS().includes(id)) return;
     }
     S.pilot = id;
@@ -556,8 +571,14 @@
     if (!S.name) { openPilotName(); return; }
     // A Cup run is flown by one of your own Yetis: if Lofi is in the seat, your first Yeti takes over
     if (!S.yetis.some(y => y.pilot === S.pilot)) { const mine = S.yetis.slice().sort((a, b) => a.number - b.number)[0]; if (mine) await pickPilot(mine.pilot); }
-    S.buying = true; refreshHome();
     const note = $("playNote");
+    // Never take the entry fee for a run that can't count (the Yetis couldn't be read: no Yeti in the seat)
+    if (!S.yetis.some(y => y.pilot === S.pilot)) {
+      note.textContent = "Couldn't check your Mystic Yetis just now. Try again in a moment."; note.classList.add("warn");
+      S.holderLoaded = false; setTimeout(() => note.classList.remove("warn"), 4000);
+      return;
+    }
+    S.buying = true; refreshHome();
     try {
       const digest = await buyPrizeRun(t => { note.textContent = t; });
       S.buying = false;
@@ -645,8 +666,9 @@
   // Space Surf is for Mystic Yeti holders: a connected wallet that holds none can't play (Cruise or Cup)
   // (the tour's test flights still work for everyone: they're never ranked)
   const noYeti = () => !!S.token && !!S.holderLoaded && !S.yetis.length && !readPay() && !S.touring;
-  function play() {
+  async function play() {
     if (noYeti()) return;
+    if (S.token && !S.holderLoaded && !S.touring) { if (S.waitingHolder) return; S.waitingHolder = true; let ok; try { ok = await holderReady(); } finally { S.waitingHolder = false; } if (!ok) return; }
     if (S.gameMode === "prize" && cupClosed()) {   // a faded ENTER CUP: say why, and point at the free practice run
       const note = $("playNote");
       note.textContent = (!S.prize.enabled ? "The Cup opens soon." : S.prize.waiting === "deposit" ? "The Cup opens once its prize pool is funded." : "The Cup is closed right now.") + " Try a free practice run below.";
