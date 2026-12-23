@@ -1211,3 +1211,30 @@ body.game-over #dist, body.game-over #distM, body.game-over #score { visibility:
   .icon-btn { padding: 6px 12px 6px 9px; font-size: 13px; gap: 7px; border-radius: 11px; }
   .icon-btn svg { width: 18px; height: 18px; }
 }
+
+/* Tour card on phones: the close button stays put while the card scrolls, and a fade at the bottom shows there's more */
+.tour-x { position: sticky; top: 0; float: right; margin: -12px -12px 0 8px; z-index: 2; background: rgba(13,19,34,0.97); }
+.tour-box::after { content: ""; position: sticky; bottom: -16px; display: block; height: 26px; margin: 0 -22px -16px;
+  background: linear-gradient(rgba(13,19,34,0), rgba(13,19,34,0.97)); pointer-events: none; }
+@media (max-width: 420px) {
+  .tour { padding: 10px; }
+  .tour-box { padding: 18px 16px 14px; }
+  .tour-box h2 { font-size: 21px; letter-spacing: 1px; }
+  .tour-x { margin: -8px -6px 0 8px; }
+  .tour-box::after { margin: 0 -16px -14px; bottom: -14px; }
+}
+/* Phones on their side: a wider card, shorter intro, and the steps in two columns so most of them show at once */
+@media (max-height: 500px) and (min-aspect-ratio: 1/1) {
+  .tour { padding: 8px; }
+  .tour-box { width: min(760px, 100%); padding: 14px 18px 12px; }
+  .tour-box h2 { font-size: 20px; margin: 0 0 4px; }
+  .tour-p { font-size: 12.5px; margin-bottom: 8px; }
+  .tour-chain { padding: 6px 9px; }
+  .tour-steps { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .tour-steps button { padding: 7px 10px; gap: 10px; }
+  .tour-steps b { flex-basis: 26px; height: 26px; }
+  .tour-steps i { font-size: 14px; }
+  .tour-steps span { font-size: 11.5px; }
+  .tour-more { margin-top: 8px; }
+  .tour-box::after { margin: 0 -18px -12px; bottom: -12px; }
+}
