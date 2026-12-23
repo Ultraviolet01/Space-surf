@@ -66,7 +66,10 @@ const flying = () => page.evaluate(() => SkimUI._game().state);
 
 await page.goto("http://localhost:3199/#test", { waitUntil: "load" });
 await page.waitForSelector("#playBtn", { timeout: 20000 });
-await page.waitForTimeout(1500); await shot("01-home");
+await page.waitForTimeout(1500);
+ok(await page.locator("#tourCard.show").count() === 1, "the tour pops up as soon as the plain link loads (no wallet)");
+const closeTour = async () => { if (await page.locator("#tourCard.show").count()) { await page.click("#tourClose"); await page.waitForTimeout(300); } };
+await closeTour(); await shot("01-home");
 ok((await page.locator(".pilot-card").count()) === 0 && /LOFI/.test(await page.$eval("#pilotBlurb", (e) => e.innerText)), "before connecting: no Yeti cards, the Lofi Yeti rides");
 ok(!(await page.locator("#menuPanel >> text=/NFT|laser/i").count()), "no NFT / laser wording on the Cruise home screen");
 ok(/CONNECT & PLAY/.test(await page.locator("#playBtn").innerText()), "PLAY asks for a wallet first: " + await page.locator("#playBtn").innerText());
@@ -148,6 +151,8 @@ await page.click("#lbBack");
 
 // A connected wallet with no Mystic Yeti: Space Surf is for holders, so PLAY is faded and can't be pressed, in Cruise and the Cup
 yetiHolder.address = "nobody"; await page.reload({ waitUntil: "load" }); await page.waitForTimeout(2500);
+ok(await page.locator("#tourCard.show").count() === 1, "a wallet with no Yeti gets the tour too");
+await closeTour();
 for (const m of ["free", "prize"]) {
   await page.click(`.mode-opt[data-mode="${m}"]`); await page.waitForTimeout(300);
   ok(await page.$eval("#playBtn", (b) => b.disabled && b.classList.contains("closed")) && /holders/.test(await page.locator("#playNote").innerText())
@@ -158,6 +163,7 @@ ok(await page.locator("#menuPanel.show").count() === 1, "no Yeti: SPACE doesn't 
 await shot("07c-no-yeti");
 await page.click('.mode-opt[data-mode="free"]');
 yetiHolder.address = wallet.address; await page.reload({ waitUntil: "load" }); await page.waitForTimeout(2500);
+ok(await page.locator("#tourCard.show").count() === 0, "a Yeti holder doesn't get the tour popup");
 
 // Signing out (Disconnect) and back to a fresh page
 await page.click("#pilotChip"); await page.waitForSelector("#signOut", { state: "visible" });
@@ -166,6 +172,7 @@ ok(/^Connect$/.test(await page.locator("#pilotChipText").innerText()) && await p
 ok((await page.locator(".pilot-card.yeti:not(.demo):not(.rocket-card)").count()) === 0, "signing out removes the Yeti pilot");
 ok(!(await page.locator("#workshopBtn, #bankBtn, #workshopPanel").count()), "no Workshop left in the page");
 await page.goto("http://localhost:3199/?r=2", { waitUntil: "load" }); await page.waitForSelector("#playBtn"); await page.waitForTimeout(1500);
+await closeTour();
 
 // Quests, streak, zones, pickups and lives are the original game's: check they are all still there
 await page.click("#questBtn").catch(() => {}); await page.waitForSelector("#questPanel.show"); await page.waitForTimeout(600); await shot("10-quests");

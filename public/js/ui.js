@@ -88,6 +88,7 @@
     try {
       const r = await apiCall("/holder", null, S.token);
       S.yetis = r.yetis || []; S.tier = r.tier || null; S.holderLoaded = true;
+      if (S.onHolder && $("menuPanel").classList.contains("show")) S.onHolder();
     } catch (e) { if (e.status === 401) return; S.yetis = S.yetis || []; }
     buildPilotPicker();
     const want = store.get(PILOT_KEY);
@@ -611,7 +612,7 @@
   function setupTour() {
     const card = $("tourCard");
     const close = () => { card.classList.remove("show"); };
-    const go = (fn) => () => { close(); fn(); };
+    const go = (fn) => () => { close(); S.touring = true; fn(); };
     $("tourClose").onclick = close;
     $("tourGuest").onclick = go(() => { setMode("free"); pickPilot("rocket"); playGuest(); });
     $("tourYeti").onclick = go(async () => {   // a one-off test flight on a one-of-one showcase Yeti (back to Lofi after)
@@ -626,14 +627,18 @@
     $("tourWallet").onclick = go(() => connectWallet());
     $("tourHow").onclick = go(() => openHow());
     $("tourBtn").onclick = () => card.classList.add("show");
-    if (/[?&#](judge|demo|tour)\b/i.test(location.search + location.hash)) card.classList.add("show");
+    // The tour pops up as soon as the game loads, for anyone who isn't flying their own Yeti yet (judges, visitors,
+    // a wallet with no Yeti). A Yeti holder signing in doesn't need it (the Tour button still opens it).
+    if (!S.token || /[?&#](judge|demo|tour)\b/i.test(location.search + location.hash)) card.classList.add("show");
+    S.onHolder = () => { if (S.yetis.length && !/[?&#](judge|demo|tour)\b/i.test(location.search + location.hash)) close(); else if (!S.yetis.length) card.classList.add("show"); };
   }
 
   // ---------- A run ----------
   // Cup mode while the Cup takes no entries (an unflown paid run can still fly)
   const cupClosed = () => S.gameMode === "prize" && !!S.prize && !(S.prize.enabled && S.prize.open) && !readPay();
   // Space Surf is for Mystic Yeti holders: a connected wallet that holds none can't play (Cruise or Cup)
-  const noYeti = () => !!S.token && !!S.holderLoaded && !S.yetis.length && !readPay();
+  // (the tour's test flights still work for everyone: they're never ranked)
+  const noYeti = () => !!S.token && !!S.holderLoaded && !S.yetis.length && !readPay() && !S.touring;
   function play() {
     if (noYeti()) return;
     if (S.gameMode === "prize" && cupClosed()) {   // a faded ENTER CUP: say why, and point at the free practice run
@@ -656,6 +661,7 @@
   }
   function backToMenu() {
     showEndBar(false);
+    S.touring = false;
     S.autoStart = false;
     closeCard();
     S.sessionReq++;

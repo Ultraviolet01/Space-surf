@@ -22,7 +22,8 @@ quests and 26 badges on-chain.
 ---
 
 ## For judges: no wallet needed
-Open **https://space-surf.vercel.app/?judge**. A short tour card opens; every step works without a wallet:
+Open **https://space-surf.vercel.app** (or `/?judge`). The tour card pops up as soon as the page loads, for anyone
+who isn't flying their own Yeti; every step works without a wallet:
 
 1. **Fly now**: a guest run, with quests, the daily streak and streak lives (kept on this device, not ranked).
 2. **Fly a Mystic Yeti**: a one-off test flight on a one-of-one showcase Yeti (real Yeti, real art). Back home, the
