@@ -50,6 +50,10 @@
     {
       "path": "/api/snapshot",
       "schedule": "7 0 * * 1"
+    },
+    {
+      "path": "/api/runlog/flush",
+      "schedule": "23 4 * * *"
     }
   ]
 }

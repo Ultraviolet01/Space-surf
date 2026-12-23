@@ -825,6 +825,7 @@
           goStatus(r.status === "validated"
             ? ["Cup: " + r.points.toLocaleString() + " pts" + (r.rank ? ", rank " + r.rank + " this week" : ""), "good", r.rank]
             : ["Not counted: " + (r.reason || r.status), "warn"]);
+          trackOnchain(r.onchain);
           return;
         }
         if (r.best > 0) store.set(BEST_KEY, String(Math.max(readNum(BEST_KEY), r.best)));
@@ -835,6 +836,7 @@
           ? ["Ranks: " + r.points.toLocaleString() + " pts" + (r.rank ? ", rank " + r.rank : ""), "good", r.rank]
           : ["Not counted: " + (r.reason || r.status), "warn"]);
         if (r.status === "validated" && r.chain) offerChain(r.chain);
+        trackOnchain(r.onchain);
       })
       .catch(e => { if (live()) goStatus(["Not sent to the Ranks: " + e.message, "warn"]); });
   }
@@ -955,6 +957,35 @@
     const el = $("goRank");
     el.className = "go-rank" + (kind ? " " + kind : "") + (text ? "" : " empty");
     el.innerHTML = (rank ? '<span class="go-rk">#' + rank + "</span>" : "") + "<span>" + esc(text || "") + "</span>";
+  }
+  // Every ranked run is recorded on Sui by the server (the run log), with its full record on Walrus: show where it is
+  let logTimer = null;
+  function goLog(html, kind) {
+    const el = $("goLog");
+    el.className = "go-log" + (kind ? " " + kind : "") + (html ? "" : " empty");
+    el.innerHTML = html || "";
+  }
+  function trackOnchain(oc) {
+    clearTimeout(logTimer);
+    goLog("");
+    if (!oc || !oc.run) return;
+    const shown = S.runCounter;   // stop once another run starts
+    goLog("Recording on Sui", "wait");
+    let tries = 0;
+    const poll = () => apiCall("/run/onchain?run=" + oc.run, null, S.token).then(st => {
+      if (S.runCounter !== shown) return;
+      if (st.state === "recorded") {
+        const links = [];
+        if (st.txUrl) links.push('<a href="' + esc(st.txUrl) + '" target="_blank" rel="noopener">Recorded on Sui ↗</a>');
+        else links.push("Recorded on Sui");
+        if (st.blobUrl) links.push('<a href="' + esc(st.blobUrl) + '" target="_blank" rel="noopener">replay file on Walrus ↗</a>');
+        goLog(links.join(" · "));
+        return;
+      }
+      if (st.state !== "queued" || ++tries > 20) { goLog(st.state === "queued" ? "Queued to be recorded on Sui" : ""); return; }
+      logTimer = setTimeout(poll, 2500);
+    }).catch(() => { if (S.runCounter === shown && ++tries <= 20) logTimer = setTimeout(poll, 4000); });
+    logTimer = setTimeout(poll, 2000);
   }
   function goNotes(list) {
     $("goNotes").innerHTML = (list || []).map(l => '<div class="go-note">' + esc(Array.isArray(l) ? l[0] : l) + "</div>").join("");

@@ -4,3 +4,4 @@ node_modules/
 move/build/
 move-prize/build/
 *.mp4
+move-log/build/

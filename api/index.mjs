@@ -2,12 +2,14 @@
 // original path is passed on as ?__path= so the shared core can route it.
 import { createApp } from "../server/core.mjs";
 import { redisStore } from "../server/store.mjs";
+import { waitUntil } from "@vercel/functions";
 
 let app = null;
 function getApp() {
   if (!app) {
     if (!process.env.SESSION_SECRET) throw new Error("SESSION_SECRET is not set");
-    app = createApp({ store: redisStore(), secret: process.env.SESSION_SECRET });
+    // waitUntil: recording runs on Walrus and Sui carries on after the response is sent
+    app = createApp({ store: redisStore(), secret: process.env.SESSION_SECRET, defer: (p) => waitUntil(p.catch((e) => console.error("background", e.message))) });
   }
   return app;
 }

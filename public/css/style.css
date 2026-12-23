@@ -784,6 +784,13 @@ body.game-over #dist, body.game-over #distM, body.game-over #score { visibility:
 .go-rank { display: flex; align-items: center; justify-content: center; gap: 10px; margin-top: 10px; padding: 8px 12px; border-radius: 12px;
   font-size: 13px; font-weight: 700; color: var(--muted); background: #0b1020; border: 1px solid #1d2740; }
 .go-rank.empty { display: none; }
+/* Where the run's record is: queued for Sui, then links to the transaction and the Walrus record */
+.go-log { margin-top: 6px; font-size: 12px; text-align: center; color: var(--muted); }
+.go-log.empty { display: none; }
+.go-log a { color: var(--ok); text-decoration: none; font-weight: 700; }
+.go-log a:hover { text-decoration: underline; }
+.go-log.wait::after { content: ""; display: inline-block; width: 8px; height: 8px; margin-left: 6px; border-radius: 50%; border: 2px solid var(--muted);
+  border-top-color: transparent; vertical-align: -1px; animation: spin 0.8s linear infinite; }
 .go-rank.good { color: var(--ok); border-color: rgba(110,231,168,0.5); }
 .go-rank.warn { color: #ffb3a1; }
 .go-rank.wait span::after { content: ""; display: inline-block; width: 10px; height: 10px; margin-left: 8px; border-radius: 50%; border: 2px solid var(--muted);

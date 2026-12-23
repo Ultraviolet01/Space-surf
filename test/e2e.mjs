@@ -29,8 +29,12 @@ const yetiHolder = { address: null };
 const lofi = { holdings: async (a) => (a === yetiHolder.address ? { yetis: [{ id: "0x1", number: 4526, name: "Mystic Yeti #4526" }], lofi: 2_000_000, tier: "gold" } : { yetis: [], lofi: 0, tier: null }) };
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
 const fetchImpl = async () => new Response(PNG, { headers: { "content-type": "image/png" } });
-const server = await startDev({ port: 3199, lofi, fetchImpl, env: { SUI_NETWORK: "testnet", SUI_PACKAGE: PKG, SUI_ARCADE: ARCADE, REFEREE_SEED: "11".repeat(32),
-  WALRUS_PUBLISHER: "http://localhost:3198", WALRUS_AGGREGATOR: "https://aggregator.example", CRON_SECRET: "e2e-cron" } });
+// The run log on Sui: a stand-in that keeps the records the server sends (each ranked run, recorded by the server)
+const logged = [];
+const recorder = { async submit(items) { logged.push(...items); return "RunLogDigest" + logged.length; } };
+const server = await startDev({ port: 3199, lofi, fetchImpl, recorder, env: { SUI_NETWORK: "testnet", SUI_PACKAGE: PKG, SUI_ARCADE: ARCADE, REFEREE_SEED: "11".repeat(32),
+  WALRUS_PUBLISHER: "http://localhost:3198", WALRUS_AGGREGATOR: "https://aggregator.example", CRON_SECRET: "e2e-cron",
+  RUNLOG_PACKAGE: "0x" + "e5".repeat(32), RUNLOG_OBJECT: "0x" + "d4".repeat(32) } });
 
 const browser = await chromium.launch({ executablePath: process.env.CHROME || undefined, args: ["--use-gl=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
 const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
@@ -116,6 +120,11 @@ await page.waitForSelector("#gameOver.show", { timeout: 8000 }); await page.wait
 await page.waitForFunction(() => /Ranks/.test(document.getElementById("goRank").textContent), null, { timeout: 8000 }).catch(() => {});
 const rank = (await page.locator("#goRank").innerText()).replace(/\n/g, " ");
 ok(/rank 1/.test(rank), "run reached the online Ranks: " + rank);
+// The server records the run on Sui by itself (no wallet step), with its seed and path on Walrus
+await page.waitForFunction(() => /Recorded on Sui/.test(document.getElementById("goLog").textContent), null, { timeout: 20000 }).catch(() => {});
+const logLine = await page.locator("#goLog").innerText();
+ok(/Recorded on Sui/.test(logLine) && logged.length >= 1, "run recorded on Sui by the server: " + logLine.replace(/\n/g, " ") + " (" + logged.length + " record)");
+ok((await page.locator("#goLog a").first().getAttribute("href") || "").includes("/tx/RunLogDigest"), "game-over card links the Sui transaction");
 // Save on-chain: the server stores the run on Walrus and signs a ticket; the wallet sends set_name + submit_run
 await page.waitForSelector("#chainBtn", { state: "visible", timeout: 8000 }); await shot("06b-save-onchain");
 await page.waitForFunction(() => /Saved on Sui/.test(document.getElementById("chainBtnLabel").textContent), null, { timeout: 15000 });

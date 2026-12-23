@@ -14,7 +14,7 @@ const digest = (i) => "Dg" + String(i).padStart(4, "0").replace(/\d/g, (d) => "A
 // A funded pool by default (the Cup only opens with a sponsor deposit); a test can set its own `sponsor` through chain()
 const SPONSOR = 1_000n * 1_000_000_000n;
 // A stand-in pool: `chain(week)` gives the on-chain state; `paid` maps digest -> { player, week } (RunBought events)
-function setup({ chain = () => ({}), paid = new Map(), env = ENV, startAt = 1_700_000_000_000 } = {}) {
+function setup({ chain = () => ({}), paid = new Map(), env = ENV, startAt = 1_700_000_000_000, extra = {} } = {}) {
   let t = startAt;
   const prize = {
     calls: [],
@@ -24,7 +24,7 @@ function setup({ chain = () => ({}), paid = new Map(), env = ENV, startAt = 1_70
   // Every test wallet holds Mystic Yeti #1 (the Cup is for Yeti holders), unless it's in `noYeti`
   const noYeti = new Set();
   const lofi = { holdings: async (a) => (noYeti.has(a) ? { yetis: [], lofi: 0, tier: null } : { yetis: [{ id: "0x1", number: 1, name: "Mystic Yeti #1" }], lofi: 0, tier: null }) };
-  const app = createApp({ store: memoryStore(), secret: "s3cret", now: () => t, env, sui: null, prize, lofi });
+  const app = createApp({ store: memoryStore(), secret: "s3cret", now: () => t, env, sui: null, prize, lofi, ...extra });
   const call = async (method, path, body, token) => {
     if (path === "/api/run/start" && body && !("pilot" in body)) body = { ...body, pilot: "yeti1" };   // ranked runs are flown by the wallet's Yeti
     if (path === "/api/run/finish") body = finishBody(body);   // a real path for the referee, flown by the test autopilot
@@ -244,4 +244,18 @@ test("the Cup stays locked until the prize pool has a deposit, and a payment mad
   sponsor = String(500n * 1_000_000_000n);   // the admin deposits
   assert.equal((await s.call("GET", "/api/prize?fresh=1", null, p.token)).body.open, true);
   assert.equal((await s.call("POST", "/api/run/start", { mode: "prize", payment: digest(91) }, p.token)).status, 200);
+});
+
+test("run log: Cup runs are recorded on Sui too, as mode 1 with the week they were paid for", async () => {
+  const { RecordBcs } = await import("../server/runlog.mjs");
+  const sent = [], pending = [];
+  const recorder = { async submit(items) { sent.push(...items); return "D" + sent.length; } };
+  const s = setup({ env: { ...ENV, REFEREE_SEED: "11".repeat(32), RUNLOG_PACKAGE: "0x" + "e5".repeat(32), RUNLOG_OBJECT: "0x" + "d4".repeat(32) },
+    extra: { recorder, defer: (p) => pending.push(p), walrus: { enabled: false, store: async () => "", url: () => null } } });
+  const p = await s.join("cup-log", "CupLogger");
+  const r = await s.flyPrize(p, 150);
+  assert.equal(r.mode, "prize"); assert.equal(r.onchain.state, "queued");
+  while (pending.length) await pending.shift();
+  const rec = RecordBcs.parse(Buffer.from(sent[0].record, "hex"));
+  assert.equal(rec.mode, 1); assert.equal(rec.week, String(r.week)); assert.equal(rec.points, String(r.points));
 });

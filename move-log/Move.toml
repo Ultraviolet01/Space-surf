@@ -1,0 +1,6 @@
+[package]
+name = "space_surf_log"
+edition = "2024"
+
+[addresses]
+space_surf_log = "0x0"

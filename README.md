@@ -92,11 +92,27 @@ Every ranked run, in Cruise and in the Cup, is flown a second time on the server
 What a replay can't tell apart: a very good player from a bot steering the real game in real time. It does stop
 invented scores, edited results, sped-up runs and runs replayed from elsewhere.
 
-### 2. Every run's full record on Walrus
-Saving is two steps so the game-over card never waits: `POST /api/run/finish` validates and ranks the run, then
-`POST /api/run/seal` (when the player saves) stores the record on Walrus and signs the ticket with its blob id. The
-record is signed by the referee too, so anyone can check it off-chain. If Walrus is unreachable the run still saves
-on-chain, with an empty blob id.
+### 2. Every ranked run on Sui (the run log) and on Walrus, replayable by anyone
+Every ranked run, Cruise and Cup, is recorded on Sui by the server, with no wallet step for the player:
+
+1. Once the replay referee accepts a run, the server queues it, and the game-over card shows **Recording on Sui**.
+2. In the background (after the response, so the card never waits) the server stores the run's **full record on
+   Walrus**: the result, the pilot, **the seed and the rocket's whole path**, all signed by the referee.
+3. It then sends a signed record of the run (player, mode, week, distance, near misses, points, time, seed, a SHA-256
+   of the path and the Walrus blob id) to the **run log contract** (`move-log/`, `run_log::record`), up to 10 runs per
+   transaction. The contract checks the referee's ed25519 signature and that each run is recorded only once, keeps
+   counts, and emits a `RunRecorded` event per run. Gas is paid by the referee's own Sui address (the same key).
+4. The card then links **Recorded on Sui ↗** (the transaction) and **replay file on Walrus ↗**.
+
+Anyone can check a run without trusting the server: `node scripts/verify-run.mjs <blob id>` downloads the record,
+checks the signature and the path's hash, and replays the run through the game's own rules.
+
+If Sui or Walrus is down, runs wait in the queue and are retried on the next run, when a game-over card asks
+(`GET /api/run/onchain`), and by a daily Vercel Cron (`/api/runlog/flush`). A run whose record can't be stored on
+Walrus is still recorded on Sui, with an empty blob id.
+
+Saving to the **Arcade** (the on-chain Ranks, quests and badges, below) is still the player's own wallet step:
+`POST /api/run/seal` signs a ticket that points at the same Walrus record.
 
 ### 3. The Ranks on Walrus: every entry's run, and a weekly archive
 - **Each Ranks entry links to its run.** The contract keeps the Walrus blob id of every pilot's best run, so each row
@@ -156,6 +172,7 @@ flowchart LR
 | What | Where |
 |---|---|
 | The contract | `move/sources/arcade.move` (runs, tickets, Ranks, badges, admin), `move/sources/badges.move` (generated) |
+| The run log contract | `move-log/sources/run_log.move` (every ranked run, recorded by the server), tests in `move-log/tests/`; `server/runlog.mjs` signs and sends the records |
 | Contract tests | `move/tests/arcade_tests.move` (a full session, plus forged, replayed, wrong-Arcade and stolen tickets refused), `move/tests/fixtures.move` (tickets signed by the real server code, generated) |
 | Game, quests, UI | `public/js/` (`sim.js`: the gameplay rules, shared with the replay referee; `game.js`: drawing and steering; `quests.js`, `ui.js`) |
 | Sui wallets (connect, sign, transactions, reads) | `public/js/wallet.js`, with `public/vendor/sui.js` built from the official SDK (`src/sui-browser.mjs`) |
@@ -204,6 +221,16 @@ npm run build:sui        # after upgrading @mysten/sui: rebuilds public/vendor/s
      --args <AdminCap> <Arcade> $(node scripts/referee-key.mjs) --gas-budget 10000000
    ```
 4. Keep the AdminCap in a wallet you control: it can rotate the referee key and pause submissions.
+
+## Deploy the run log (Sui testnet)
+The run log is its own small package, so the Arcade stays as it is. The referee's Sui address publishes it and pays
+for every record, so fund that address with test SUI first (a run costs about 0.002 SUI):
+```sh
+node scripts/deploy-runlog.mjs                       # prints the referee's Sui address and balance
+cd move-log && sui move build --dump-bytecode-as-base64 -e testnet > ../runlog-pkg.json && cd ..
+OWNER=0x<your address> node scripts/deploy-runlog.mjs runlog-pkg.json   # needs REFEREE_SEED in the environment
+```
+Set the printed `RUNLOG_PACKAGE` and `RUNLOG_OBJECT` on Vercel and redeploy. Contract tests: `cd move-log && sui move test`.
 
 ## Deploy on Vercel
 1. Import the repo in Vercel. `vercel.json` already sets it up: no framework, no build, static files from `public/`,

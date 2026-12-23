@@ -1,0 +1,26 @@
+// Checks a Space Surf run for yourself: downloads its record from Walrus, checks the referee's signature, and replays
+// the run from its seed and the rocket's recorded path through the game's own rules (public/js/sim.js).
+//   node scripts/verify-run.mjs <Walrus blob id> [aggregator URL]
+import crypto from "node:crypto";
+import zlib from "node:zlib";
+import { createRequire } from "node:module";
+const Sim = createRequire(import.meta.url)("../public/js/sim.js");
+
+const [blobId, agg = "https://aggregator.walrus-testnet.walrus.space"] = process.argv.slice(2);
+if (!blobId) { console.error("usage: node scripts/verify-run.mjs <blob id> [aggregator]"); process.exit(2); }
+const res = await fetch(agg.replace(/\/+$/, "") + "/v1/blobs/" + blobId);
+if (!res.ok) throw new Error("Walrus: HTTP " + res.status);
+const { record, sig } = await res.json();
+const pub = crypto.createPublicKey({ key: Buffer.concat([Buffer.from("302a300506032b6570032100", "hex"), Buffer.from(record.referee, "hex")]), format: "der", type: "spki" });
+const signed = crypto.verify(null, Buffer.from(JSON.stringify(record)), pub, Buffer.from(sig, "hex"));
+console.log("signed by the referee", record.referee.slice(0, 16) + "…:", signed ? "yes" : "NO");
+if (!record.path) { console.log("this record has no path to replay"); process.exit(signed ? 0 : 1); }
+const raw = zlib.gunzipSync(Buffer.from(record.path, "base64"));
+const hashOk = crypto.createHash("sha256").update(raw).digest("hex") === record.pathHash;
+const rp = Sim.replay(record.seed, record.bankLives || 0, new Uint8Array(raw));
+const same = rp.ok && rp.meters === record.meters && rp.nearMisses === record.nearMisses;
+console.log("path matches its hash:", hashOk ? "yes" : "NO");
+console.log(`replay: ${rp.ok ? rp.meters + " m, " + rp.nearMisses + " near misses, " + (rp.durationMs / 1000).toFixed(1) + " s" : rp.reason}`);
+console.log(`record: ${record.meters} m, ${record.nearMisses} near misses (${record.name}, ${record.mode === "prize" ? "Cup" : "Cruise"})`);
+console.log(signed && hashOk && same ? "VERIFIED: the replay gives exactly the recorded run" : "DOES NOT MATCH");
+process.exit(signed && hashOk && same ? 0 : 1);

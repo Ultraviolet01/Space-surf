@@ -4,6 +4,7 @@ import crypto from "node:crypto";
 import { verifySuiSignIn, normalizeAddress, suiClient } from "./sui.mjs";
 import { readChainBoard } from "./board.mjs";
 import { refereeFromSeed, signTicket } from "./ticket.mjs";
+import { signRecord, suiRecorder } from "./runlog.mjs";
 import { walrus as makeWalrus, DEFAULT_AGGREGATOR, DEFAULT_PUBLISHER } from "./walrus.mjs";
 import Traits from "../public/js/traits.js";
 import Sim from "../public/js/sim.js";
@@ -33,7 +34,8 @@ const PILOTS = ["rocket"];
 // Mystic Yeti pilots: "yeti" + the NFT's number. Only a wallet that holds that Yeti on Sui mainnet can fly it.
 const YETI_RE = /^yeti([1-9][0-9]{0,4})$/;
 
-export function createApp({ store, secret, now = Date.now, env = process.env, walrus = null, sui = undefined, lofi = undefined, prize = undefined, fetchImpl = (...a) => fetch(...a), replay = Sim.replay }) {
+export function createApp({ store, secret, now = Date.now, env = process.env, walrus = null, sui = undefined, lofi = undefined, prize = undefined, fetchImpl = (...a) => fetch(...a), replay = Sim.replay, recorder = undefined,
+  defer = (p) => { p.catch((e) => console.error("background", e.message)); } }) {
   if (!secret) throw new Error("SESSION_SECRET is required");
   // Sui settings: the network players sign in on, and the arcade contract that keeps the on-chain Ranks
   const NETWORK = env.SUI_NETWORK || "testnet";
@@ -46,9 +48,17 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
   // Walrus keeps the full record of every validated run; its blob id goes into the ticket and on-chain
   const store_ = walrus || makeWalrus({ publisher: env.WALRUS_PUBLISHER || DEFAULT_PUBLISHER[NETWORK], aggregator: env.WALRUS_AGGREGATOR || DEFAULT_AGGREGATOR[NETWORK],
     epochs: Number(env.WALRUS_EPOCHS || 5), token: env.WALRUS_PUBLISHER_TOKEN || "" });
+  // The run log (move-log/): every ranked run, Cruise and Cup, recorded on Sui by the server, gas paid by the referee's
+  // own Sui address. Off until RUNLOG_PACKAGE and RUNLOG_OBJECT are set.
+  const LOG = { package: env.RUNLOG_PACKAGE || "", object: env.RUNLOG_OBJECT || "" };
+  const LOG_ON = !!(referee && LOG.package && LOG.object);
+  const RUN_EPOCHS = Number(env.WALRUS_RUN_EPOCHS || 50);   // how long Walrus keeps each run's record (testnet epochs are a day)
   // A Sui client is only needed to check zkLogin sign-ins; made on first use
   let clientP = sui === undefined ? null : Promise.resolve(sui);
   const getClient = () => (clientP ||= suiClient(NETWORK, SUI_RPC));
+  let recorderP = recorder === undefined ? null : Promise.resolve(recorder);
+  const getRecorder = () => (!LOG_ON ? Promise.resolve(null) : (recorderP ||= suiClient(NETWORK, SUI_RPC).then((c) =>
+    (c ? suiRecorder({ client: c, seedHex: env.REFEREE_SEED, packageId: LOG.package, logId: LOG.object }) : null))));
   // Lofi the Yeti holdings (Mystic Yetis and LOFI) are read from Sui mainnet, whatever network the game runs on
   let lofiP = lofi === undefined ? null : Promise.resolve(lofi);
   const getLofi = () => (lofiP ||= suiClient("mainnet", env.SUI_MAINNET_RPC || "").then((c) => (c ? makeLofi({ client: c }) : null)));
@@ -148,7 +158,8 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
     return { pin: rec.pin };
   }
   const config = async () => ({ prize: PRIZE.package && PRIZE.pool ? prizeConf() : null, network: NETWORK, rpc: SUI_RPC || null, package: PACKAGE || null, arcade: ARCADE || null, explorer: EXPLORER,
-    walrus: store_.enabled, walrusAggregator: store_.url("x") ? store_.url("x").slice(0, -2) : null, onChain: ON_CHAIN });
+    walrus: store_.enabled, walrusAggregator: store_.url("x") ? store_.url("x").slice(0, -2) : null, onChain: ON_CHAIN,
+    runLog: LOG_ON ? { package: LOG.package, object: LOG.object } : null });
 
   // ---- runs (same calls the game has always made: start, fly, finish) ----
   async function startRun(req) {
@@ -248,7 +259,16 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
       bankLivesUsed: rp.bankLivesUsed };
     // Points: 1 per metre + 50 per near miss (the game's own rule, from traits.js)
     const points = Traits.computeScore(meters, run.nearMisses);
-    if (r.m === "prize") return finishPrizeRun(id, r, runKey, run, points);
+    const runHex = runKey.slice(5);
+    // The run's full record: kept for Walrus (with its seed and path, so anyone can replay it) and the on-chain run log
+    const name = (await store.read(pilotKey(id))).value?.name || "Pilot";
+    const gz = zlib.gzipSync(path).toString("base64");
+    const full = { runId: runHex, player: id, mode: r.m === "prize" ? "prize" : "free", week: r.m === "prize" ? r.w : Quests.weekNumber(now()), name, ship: r.p,
+      meters, nearMisses: run.nearMisses, points, durationMs, steps: rp.steps, stardust: run.stardust, powerups: run.powerups, horns: run.horns,
+      livesUsed: run.livesUsed, bankLives: r.bk || 0, bankLivesUsed: run.bankLivesUsed, seed: r.sd, pathHash: crypto.createHash("sha256").update(path).digest("hex"),
+      path: gz.length <= 900_000 ? gz : null, finishedMs: now() };
+    const onchain = await keepRun(full);
+    if (r.m === "prize") return { ...(await finishPrizeRun(id, r, runKey, run, points)), onchain };
     let earned = null;
     const qrec = await mutate(store, questKey(id), (v) => {
       const spent = Math.min(v.lives || 0, run.bankLivesUsed);
@@ -258,7 +278,6 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
     }, blankQuest());
 
     const rec = await mutate(store, pilotKey(id), (v) => (points > (v.best || 0) ? { ...v, best: points } : undefined), { best: 0 });
-    const name = rec.name || "Pilot";
     const board = await mutate(store, "board", (b) => {
       const i = b.findIndex((e) => e.id === id);
       if (i >= 0 && b[i].points >= points) return undefined;   // not a new best: the board keeps the old entry
@@ -275,7 +294,6 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
     let chain = null;
     if (ON_CHAIN && meters > 0) {
       const day = Quests.dayNumber(now());
-      const runHex = runKey.slice(5);
       await store.put("seal/" + runHex, {
         player: id, fields: {
           arcade: ARCADE, player: id, runId: runHex, meters, nearMisses: run.nearMisses, pilot: r.p, livesUsed: run.livesUsed,
@@ -288,7 +306,99 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
       });
       chain = { run: runHex };
     }
-    return { status: "validated", meters, points, nearMisses: run.nearMisses, rank, best: rec.best, quests: { result: earned, rec: qrec }, chain };
+    return { status: "validated", meters, points, nearMisses: run.nearMisses, rank, best: rec.best, quests: { result: earned, rec: qrec }, chain, onchain };
+  }
+
+  // ---- every ranked run: its full record on Walrus, and a record in the run log on Sui ----
+  // Keeps a validated run's full record and, with the run log on, queues it to be recorded on Sui after the response
+  // (the game-over card never waits for Walrus or Sui). Returns what the game shows about it.
+  async function keepRun(full) {
+    if (!LOG_ON && !ON_CHAIN) return null;
+    await store.put("log/" + full.runId, { full, blobId: null, digest: null, tries: 0 });
+    if (!LOG_ON) return null;
+    await mutate(store, "logq", (q) => [...q, full.runId].slice(-5000), []);
+    defer(flushLog());
+    return { run: full.runId, state: "queued" };
+  }
+  async function storeDoc(fields) {
+    const doc = { v: 2, game: "space-surf", network: NETWORK, arcade: ARCADE || null, runLog: LOG.object || null, ...fields,
+      pathFormat: fields.path ? "gzip, then 2 signed bytes per 1/60 s step: the rocket's move along x and y in hundredths (replay with public/js/sim.js)" : undefined,
+      referee: referee.publicHex };
+    const sig = crypto.sign(null, Buffer.from(JSON.stringify(doc)), referee.privateKey).toString("hex");
+    try { return await store_.store(Buffer.from(JSON.stringify({ record: doc, sig })), { epochs: RUN_EPOCHS }); }
+    catch (e) { console.error("walrus", e.message); return ""; }   // the run still counts and records, just without a blob
+  }
+  // The run's Walrus record, stored once (the id is kept with the run). extra: the Arcade save's quest fields, if any
+  async function runBlob(runHex, entry, extra = {}) {
+    if (entry.blobId) return entry.blobId;
+    const blobId = await storeDoc({ ...extra, ...entry.full, finishedAt: new Date(entry.full.finishedMs).toISOString() });
+    // Once the path is on Walrus the server's own copy isn't needed (only its hash is kept)
+    if (blobId) await mutate(store, "log/" + runHex, (v) => (v.blobId ? undefined : { ...v, blobId, full: { ...v.full, path: null } }), entry);
+    return blobId;
+  }
+  // Records queued runs on Sui: one flush at a time, up to 10 runs in one transaction
+  async function flushLog() {
+    const rcd = await getRecorder();
+    if (!rcd) return { recorded: 0 };
+    const me = crypto.randomUUID();
+    const lock = await mutate(store, "loglock", (v) => (v.until > now() ? undefined : { until: now() + 90_000, by: me }), { until: 0 });
+    if (lock.by !== me) return { recorded: 0, busy: true };
+    let recorded = 0;
+    try {
+      for (let round = 0; round < 3; round++) {
+        const q = (await store.read("logq")).value || [];
+        if (!q.length) break;
+        const batch = [];
+        for (const runHex of q.slice(0, 10)) {
+          const e = (await store.read("log/" + runHex)).value;
+          if (e && !e.digest) batch.push({ runHex, e });
+        }
+        await Promise.all(batch.map(async (b) => { if (store_.enabled && !b.e.blobId) b.e.blobId = await runBlob(b.runHex, b.e); }));
+        const signed = batch.map(({ e }) => signRecord(referee, { ...e.full, log: LOG.object, blobId: e.blobId || "" }));
+        const done = new Map();   // runHex -> digest ("" for a run the log already had)
+        try {
+          if (batch.length) { const d = await rcd.submit(signed); batch.forEach((b) => done.set(b.runHex, d)); }
+        } catch (err) {
+          // One bad run mustn't hold up the rest: try them one by one
+          console.error("runlog", err.message);
+          for (let i = 0; i < batch.length; i++) {
+            try { done.set(batch[i].runHex, await rcd.submit([signed[i]])); }
+            catch (e1) {
+              if (/EAlreadyRecorded|abort.*\b4\b|MoveAbort.*, 4\)/.test(e1.message)) done.set(batch[i].runHex, "");
+              else await mutate(store, "log/" + batch[i].runHex, (v) => ({ ...v, tries: (v.tries || 0) + 1, error: e1.message.slice(0, 300) }), batch[i].e);
+            }
+          }
+        }
+        for (const [runHex, digest] of done) await mutate(store, "log/" + runHex, (v) => ({ ...v, digest, recordedAt: now() }), {});
+        recorded += [...done.values()].length;
+        // Off the queue: recorded runs, and runs that failed 8 times (kept, with their error, for a look by hand)
+        const drop = new Set([...done.keys()]);
+        for (const b of batch) if (!done.has(b.runHex) && (b.e.tries || 0) + 1 >= 8) drop.add(b.runHex);
+        for (const runHex of q.slice(0, 10)) if (!batch.find((b) => b.runHex === runHex)) drop.add(runHex);   // gone or already done
+        await mutate(store, "logq", (v) => v.filter((x) => !drop.has(x)), []);
+        if (!done.size) break;
+      }
+    } finally {
+      await mutate(store, "loglock", (v) => (v.by === me ? { until: 0 } : undefined), { until: 0 });
+    }
+    return { recorded };
+  }
+  // GET /api/run/onchain?run=<id>: where a run's record is. Asking also nudges a stalled flush along.
+  async function runOnchain(req) {
+    const run = new URL(req.url).searchParams.get("run") || "";
+    if (!/^[0-9a-f]{32}$/.test(run)) throw new HttpError(400, "Bad run");
+    const e = (await store.read("log/" + run)).value;
+    if (!e) throw new HttpError(404, "No record of that run");
+    if (LOG_ON && e.digest === null && (e.tries || 0) < 8) defer(flushLog());
+    return { run, state: !LOG_ON ? "off" : e.digest !== null ? "recorded" : (e.tries || 0) >= 8 ? "failed" : "queued",
+      digest: e.digest || null, txUrl: e.digest ? EXPLORER + "/tx/" + e.digest : null, blobId: e.blobId || null, blobUrl: store_.url(e.blobId) || null,
+      runLog: LOG.object || null, network: NETWORK };
+  }
+  // Vercel Cron (daily) and anyone holding CRON_SECRET: record whatever is still queued
+  async function cronFlush(req) {
+    const want = env.CRON_SECRET;
+    if (!want || (req.headers.get("authorization") || "") !== "Bearer " + want) throw new HttpError(401, "Not allowed");
+    return flushLog();
   }
 
   // Puts a run on a weekly board if it beats the pilot's best there; returns the board
@@ -326,11 +436,10 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
     if (rec.sealed) return rec.sealed;
     let blobId = "";
     if (store_.enabled) {
-      const doc = { v: 1, game: "space-surf", network: NETWORK, arcade: ARCADE, ...rec.fields, ...rec.record, referee: referee.publicHex };
-      const text = JSON.stringify(doc);
-      const sig = crypto.sign(null, Buffer.from(text), referee.privateKey).toString("hex");
-      try { blobId = await store_.store(Buffer.from(JSON.stringify({ record: doc, sig }))); }
-      catch (e) { console.error("walrus", e.message); blobId = ""; }   // the run still saves on-chain, just without a blob
+      // The same Walrus record the run log uses (seed and path included): stored once, by whichever needs it first
+      const full = (await store.read("log/" + run)).value;
+      blobId = full ? await runBlob(run, full, { ...rec.fields, ...rec.record })
+        : await storeDoc({ ...rec.fields, ...rec.record });   // (a run from before the run log)
     }
     const { ticket, sig } = signTicket(referee, { ...rec.fields, blobId });
     const sealed = { package: PACKAGE, arcade: ARCADE, network: NETWORK, ticket, sig, blobId, blobUrl: store_.url(blobId) };
@@ -514,6 +623,8 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
     "POST /api/run/fly": flyRun,
     "POST /api/run/finish": finishRun,
     "POST /api/run/seal": sealRun,
+    "GET /api/run/onchain": runOnchain,
+    "GET /api/runlog/flush": cronFlush,
     "GET /api/quests": getQuests,
     "POST /api/quests/pin": pinBadge,
     "GET /api/leaderboard": leaderboard,

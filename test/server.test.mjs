@@ -418,3 +418,63 @@ test("Yeti image proxy retries when the image site answers with a page", async (
   const r = await app.handle(new Request("http://x/api/yeti/image?n=57"));
   assert.equal(r.status, 200); assert.equal(n, 2);
 });
+
+test("run log: every ranked run, Cruise and Cup, is stored on Walrus with its seed and path and recorded on Sui by the server", async () => {
+  const seed = "11".repeat(32), LOG = "0x" + "d4".repeat(32), LOGPKG = "0x" + "e5".repeat(32);
+  const { RecordBcs } = await import("../server/runlog.mjs");
+  const Sim = (await import("node:module")).createRequire(import.meta.url)("../public/js/sim.js");
+  const zlib = await import("node:zlib");
+  const stored = new Map(), sent = [], pending = [];
+  const walrus = { enabled: true, async store(bytes) { const id = "blob_" + (stored.size + 1); stored.set(id, JSON.parse(Buffer.from(bytes).toString())); return id; }, url: (id) => (id ? "https://agg/v1/blobs/" + id : null) };
+  let failNext = false;
+  const recorder = { async submit(items) { if (failNext) { failNext = false; throw new Error("network down"); } sent.push(items); return "Digest" + sent.length; } };
+  const { call, join, advance } = setup({ walrus, recorder, defer: (p) => pending.push(p), env: { REFEREE_SEED: seed, RUNLOG_PACKAGE: LOGPKG, RUNLOG_OBJECT: LOG } });
+  const settle = async () => { while (pending.length) await pending.shift(); };
+  assert.deepEqual((await call("GET", "/api/config")).body.runLog, { package: LOGPKG, object: LOG });
+
+  const p = await join("log-1", "Logger");
+  const { body: s } = await call("POST", "/api/run/start", { pilot: "yeti1" }, p.token);
+  advance(60_000);
+  const f = (await call("POST", "/api/run/finish", { runId: s.runId, meters: 200 }, p.token)).body;
+  assert.equal(f.status, "validated");
+  assert.equal(f.onchain.state, "queued");
+  await settle();
+
+  // one transaction with the run's signed record, whose blob holds the run's seed and path
+  assert.equal(sent.length, 1); assert.equal(sent[0].length, 1);
+  const rec = RecordBcs.parse(Buffer.from(sent[0][0].record, "hex"));
+  assert.equal(Buffer.from(rec.prefix).toString(), "spacesurf:log:v1");
+  assert.equal(rec.log, LOG); assert.equal(rec.player, p.address); assert.equal(rec.mode, 0);
+  assert.equal(rec.meters, String(f.meters)); assert.equal(rec.points, String(f.points)); assert.equal(rec.ship, "yeti1"); assert.equal(rec.name, "Logger");
+  assert.equal(Buffer.from(rec.seed).toString("hex"), s.seed);
+  const pub = crypto.createPublicKey({ key: Buffer.concat([Buffer.from("302a300506032b6570032100", "hex"), Buffer.from(refereeFromSeed(seed).publicHex, "hex")]), format: "der", type: "spki" });
+  assert.ok(crypto.verify(null, Buffer.from(sent[0][0].record, "hex"), pub, Buffer.from(sent[0][0].sig, "hex")));
+  assert.equal(rec.blob_id, "blob_1");
+  const blob = stored.get("blob_1");
+  assert.ok(crypto.verify(null, Buffer.from(JSON.stringify(blob.record)), pub, Buffer.from(blob.sig, "hex")));
+  // anyone can replay the stored run and get the same result
+  const raw = zlib.gunzipSync(Buffer.from(blob.record.path, "base64"));
+  assert.equal(crypto.createHash("sha256").update(raw).digest("hex"), Buffer.from(rec.path_hash).toString("hex"));
+  const again = Sim.replay(blob.record.seed, blob.record.bankLives, new Uint8Array(raw));
+  assert.equal(again.meters, f.meters); assert.equal(again.nearMisses, f.nearMisses);
+
+  const st = (await call("GET", "/api/run/onchain?run=" + f.onchain.run)).body;
+  assert.equal(st.state, "recorded"); assert.equal(st.digest, "Digest1"); assert.equal(st.blobUrl, "https://agg/v1/blobs/blob_1");
+
+  // Sui down: the run waits in the queue, and goes with the next flush
+  failNext = true;
+  const { body: s2 } = await call("POST", "/api/run/start", { pilot: "yeti1" }, p.token);
+  advance(60_000);
+  const f2 = (await call("POST", "/api/run/finish", { runId: s2.runId, meters: 120 }, p.token)).body;
+  await settle();
+  assert.equal((await call("GET", "/api/run/onchain?run=" + f2.onchain.run)).body.state, "recorded");   // retried one by one straight away
+  assert.equal(sent.length, 2);
+
+  // sealing that run for the Arcade reuses its Walrus record rather than storing a second one
+  const before = stored.size;
+  const sealed = (await call("POST", "/api/run/seal", { run: f.chain ? f.chain.run : f.onchain.run }, p.token));
+  if (sealed.status === 200) assert.equal(stored.size, before);
+
+  // the cron flush needs the secret
+  assert.equal((await call("GET", "/api/runlog/flush")).status, 401);
+});
