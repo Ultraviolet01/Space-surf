@@ -6,6 +6,8 @@ import { readChainBoard } from "./board.mjs";
 import { refereeFromSeed, signTicket } from "./ticket.mjs";
 import { walrus as makeWalrus, DEFAULT_AGGREGATOR, DEFAULT_PUBLISHER } from "./walrus.mjs";
 import Traits from "../public/js/traits.js";
+import Sim from "../public/js/sim.js";
+import zlib from "node:zlib";
 import Quests from "../public/js/quests.js";
 import { mutate } from "./store.mjs";
 import { lofi as makeLofi, YETI_IMAGE } from "./lofi.mjs";
@@ -21,6 +23,7 @@ const DAY = 86_400_000;
 const TOKEN_TTL = 365 * DAY;
 const RUN_TTL = 2 * 3_600_000;       // a run token is good for 2 hours
 const CLOCK_SLACK = 3000;
+const MAX_PATH = 2_000_000;           // base64 characters of a run's recorded path (gzip'd: hours of flying)
 const BOARD_SIZE = 50;
 
 const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
@@ -30,7 +33,7 @@ const PILOTS = ["rocket"];
 // Mystic Yeti pilots: "yeti" + the NFT's number. Only a wallet that holds that Yeti on Sui mainnet can fly it.
 const YETI_RE = /^yeti([1-9][0-9]{0,4})$/;
 
-export function createApp({ store, secret, now = Date.now, env = process.env, walrus = null, sui = undefined, lofi = undefined, prize = undefined, fetchImpl = (...a) => fetch(...a) }) {
+export function createApp({ store, secret, now = Date.now, env = process.env, walrus = null, sui = undefined, lofi = undefined, prize = undefined, fetchImpl = (...a) => fetch(...a), replay = Sim.replay }) {
   if (!secret) throw new Error("SESSION_SECRET is required");
   // Sui settings: the network players sign in on, and the arcade contract that keeps the on-chain Ranks
   const NETWORK = env.SUI_NETWORK || "testnet";
@@ -169,15 +172,20 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
     // Prize mode: every run is paid for on Sui mainnet first (prize::buy_run). One payment = one run.
     let prize = null;
     if (mode === "prize") prize = await prizeRunFor(id, payment);
-    if (prize && prize.runId) return { runId: prize.runId, mode: "prize", week: prize.week, again: true };
-    // The run id is a signed ticket (who, which pilot, when, which mode), so any server instance can check it later
-    const runId = sign({ k: "run", id, p, t0: now(), exp: now() + RUN_TTL, ...(prize ? { m: "prize", w: prize.week, pay: prize.digest } : {}) });
+    const again = (rid, week) => { const t = open(rid, "run") || {}; return { runId: rid, mode: "prize", week, again: true, seed: t.sd, bankLives: t.bk || 0 }; };
+    if (prize && prize.runId) return again(prize.runId, prize.week);
+    // The replay referee: the run's world comes from this seed, and the game sends back the rocket's path, which the
+    // server replays (POST /api/run/finish). A Cruise run starts with the pilot's banked streak lives; a Cup run with none.
+    const seed = crypto.randomBytes(16).toString("hex");
+    const bank = prize ? 0 : Math.max(0, Math.floor(((await store.read(questKey(id))).value || {}).lives || 0));
+    // The run id is a signed ticket (who, which pilot, when, which mode, the seed), so any server instance can check it later
+    const runId = sign({ k: "run", id, p, t0: now(), exp: now() + RUN_TTL, sd: seed, bk: bank, ...(prize ? { m: "prize", w: prize.week, pay: prize.digest } : {}) });
     if (prize && !(await store.create("pay/" + prize.digest, { id, week: prize.week, runId, at: now() }))) {
       // claimed at the same moment by another request: that one's run is the run for this payment
-      const again = await prizeRunFor(id, prize.digest);
-      return { runId: again.runId, mode: "prize", week: again.week, again: true };
+      const a = await prizeRunFor(id, prize.digest);
+      return again(a.runId, a.week);
     }
-    return { runId, mode: prize ? "prize" : "free", ...(prize ? { week: prize.week } : {}) };
+    return { runId, mode: prize ? "prize" : "free", seed, bankLives: bank, ...(prize ? { week: prize.week } : {}) };
   }
   // Checks a Prize run payment: the transaction `digest` must hold a RunBought event from this pool, paid by this
   // pilot, this week. Each payment starts one run; asking again with the same payment (say the first start was lost)
@@ -212,30 +220,38 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
   async function finishRun(req) {
     const id = needPilot(req);
     const b = await body(req);
-    const { runId, meters, durationMs } = b;
+    const { runId } = b;
     const r = open(runId, "run");
     if (!r) throw new HttpError(404, "Run session not found or expired");
     if (r.id !== id) throw new HttpError(403, "This run belongs to another pilot");
     const runKey = "done/" + crypto.createHash("sha256").update(runId).digest("hex").slice(0, 32);
     if (!(await store.create(runKey, 1))) throw new HttpError(409, "This run was already submitted");
     const reject = (reason) => ({ status: "rejected", reason, meters: 0 });
-    if (!Number.isInteger(meters) || meters < 0) return reject("Invalid distance");
-    if (!Number.isInteger(durationMs) || durationMs <= 0) return reject("Invalid run time");
-    if (durationMs > now() - r.t0 + CLOCK_SLACK) return reject("Run time is longer than the session existed");
-    if (meters > maxMeters(durationMs / 1000)) return reject("Distance is not possible in that run time");
-
-    // Quests, badges, the streak and streak lives are kept per pilot account, so they follow the player to any device.
-    // The game reports its counters; the server caps each one to what the validated run time makes plausible.
-    const num = (v, cap) => Math.max(0, Math.min(cap, Math.floor(Number(v) || 0)));
-    const secs = Math.floor(durationMs / 1000);
-    const run = { meters, durationMs, stardust: num(b.stardust, 25 * secs + 25), powerups: num(b.powerups, secs + 2), horns: num(b.horns, secs / 5 + 1),
-      nearMisses: num(b.nearMisses, Traits.maxNearMisses(meters)), livesUsed: num(b.livesUsed, 99) };
+    // The replay referee: the run is flown again here, from its seed and the rocket's recorded path, through the
+    // game's own rules (public/js/sim.js). Distance, near misses, pickups and lives all come from this replay;
+    // what the game reports is only compared with it.
+    if (!r.sd) return reject("This run started on an older version of the game. Refresh and fly again");
+    let path;
+    try {
+      if (typeof b.path !== "string" || b.path.length > MAX_PATH) throw new Error("size");
+      path = Buffer.from(b.path, "base64");
+      if (b.z) path = zlib.gunzipSync(path, { maxOutputLength: Sim.MAX_STEPS * 2 });
+    } catch { return reject("The run's path is missing or unreadable"); }
+    const rp = replay(r.sd, r.bk || 0, new Uint8Array(path.buffer, path.byteOffset, path.length));
+    if (!rp.ok) return reject(rp.reason);
+    if (rp.durationMs > now() - r.t0 + CLOCK_SLACK) return reject("The run is longer than the time since it started");
+    if (rp.extraSteps > 1) return reject("The replay crashed before the run ended (step " + rp.steps + "): the run doesn't match its world");
+    const meters = rp.meters, durationMs = rp.durationMs;
+    if (Number.isInteger(b.meters) && b.meters !== meters) console.warn("replay", id.slice(0, 10), "game said", b.meters, "m, replay", meters, "m");
+    // Quests, badges, the streak and streak lives are kept per pilot account, so they follow the player to any device
+    const run = { meters, durationMs, stardust: rp.stardust, powerups: rp.powerups, horns: rp.horns, nearMisses: rp.nearMisses, livesUsed: rp.livesUsed,
+      bankLivesUsed: rp.bankLivesUsed };
     // Points: 1 per metre + 50 per near miss (the game's own rule, from traits.js)
     const points = Traits.computeScore(meters, run.nearMisses);
     if (r.m === "prize") return finishPrizeRun(id, r, runKey, run, points);
     let earned = null;
     const qrec = await mutate(store, questKey(id), (v) => {
-      const spent = Math.min(v.lives || 0, num(b.bankLivesUsed, 99));
+      const spent = Math.min(v.lives || 0, run.bankLivesUsed);
       const out = Quests.progressRun({ ...v, lives: (v.lives || 0) - spent }, Quests.runStats(run), now());
       earned = out.result;
       return { ...out.rec, pin: v.pin || null };

@@ -2,6 +2,7 @@
 // CHROME=/opt/pw-browsers/chromium OUT=dir node test/prize-look.mjs
 import { createRequire } from "node:module";
 import { startDev } from "../server/dev.mjs";
+import { finishBody } from "./fly.mjs";
 import { testWallet } from "./wallet.mjs";
 const { chromium } = createRequire(import.meta.url)("playwright-core");
 const OUT = process.env.OUT || "/tmp";
@@ -42,7 +43,8 @@ const runs = (await Promise.all([...crew, [wallet, "You_Pilot"]].map(async ([w, 
   return out;
 }))).flat();
 await new Promise((r) => setTimeout(r, 6500));
-for (const { t, runId, i, prize: pz } of runs) await post("/run/finish", { runId, meters: i === 12 ? 61 : (pz ? 104 - ((i * 5) % 40) : 110 - i * 7), durationMs: 6000, nearMisses: i === 12 ? 4 : 12 - (i % 5) }, t);
+// (each sample run is really flown, by the test autopilot, from its own seed: the server replays every one)
+for (const { t, runId, i, prize: pz } of runs) await post("/run/finish", finishBody({ runId, meters: i === 12 ? 61 : (pz ? 104 - ((i * 5) % 40) : 110 - i * 7) }), t);
 const browser = await chromium.launch({ executablePath: process.env.CHROME || undefined, args: ["--use-gl=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
 const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 2 });
 page.on("pageerror", (e) => console.log("pageerror", e.message));
@@ -80,6 +82,16 @@ paid.set(digest(99), wallet.address);
 await page.click("#playBtn"); await page.waitForTimeout(3500);
 await page.screenshot({ path: OUT + "/ready-prize.png" });
 console.log("ready:", await page.evaluate(() => document.getElementById("msg").innerText.replace(/\s+/g, " ").slice(0, 200)));
+// Fly the paid Cup run: the server replays its path before it counts
+await page.keyboard.press("Space"); await page.waitForTimeout(6000);
+await page.evaluate(() => document.getElementById("pauseEnd").click());
+await page.waitForSelector("#hsScreen.show, #gameOver.show", { timeout: 15000 });
+if (await page.locator("#hsScreen.show").count()) { await page.waitForSelector("#hsScreen.ready", { timeout: 8000 }); await page.keyboard.press("Space"); }
+await page.waitForFunction(() => /Cup: |Not counted/.test(document.getElementById("goRank").innerText), null, { timeout: 15000 });
+const cupResult = await page.$eval("#goRank", (e) => e.innerText.replace(/\s+/g, " "));
+console.log("cup run:", cupResult);
+if (!/Cup: \d/.test(cupResult)) { console.log("FAIL the paid Cup run wasn't accepted by the referee"); process.exitCode = 1; }
+await page.click("#endHomeBtn").catch(() => {}); await page.waitForTimeout(800);
 await page.setViewportSize({ width: 390, height: 844 });
 await page.evaluate(() => document.getElementById("hudMenuBtn").click()); await page.waitForTimeout(800);
 await page.screenshot({ path: OUT + "/home-prize-phone.png" });

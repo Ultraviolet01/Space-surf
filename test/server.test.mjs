@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createApp } from "../server/core.mjs";
+import { finishBody, fly } from "./fly.mjs";
 import { memoryStore } from "../server/store.mjs";
 import { testWallet } from "./wallet.mjs";
 import { refereeFromSeed, TicketBcs } from "../server/ticket.mjs";
@@ -17,6 +18,7 @@ function setup(extra = {}, startAt = 1_700_000_000_000) {
   const app = createApp({ store: memoryStore(), secret: "s3cret", now: () => t, env: {}, ...NET_OFF, ...extra, lofi });
   const call = async (method, path, body, token) => {
     if (own && path === "/api/run/start" && body && !/^yeti\d+$/.test(body.pilot || "")) body = { ...body, pilot: "yeti1" };
+    if (path === "/api/run/finish") body = finishBody(body);   // a real path for the referee, flown by the test autopilot
     const r = await app.handle(new Request("http://x" + path, { method, headers: { "content-type": "application/json", ...(token ? { authorization: "Bearer " + token } : {}) }, body: body ? JSON.stringify(body) : undefined }));
     return { status: r.status, body: await r.json() };
   };
@@ -98,7 +100,7 @@ test("on-chain: a validated run is sealed: stored on Walrus, then a signed ticke
   assert.equal(s1.arcade, ARCADE); assert.equal(s1.package, PKG);
   // the Walrus record is the run itself, signed by the referee
   const rec = stored[0];
-  assert.equal(rec.record.player, p.address); assert.equal(rec.record.meters, 300); assert.equal(rec.record.points, 400); assert.equal(rec.record.name, "Orbit");
+  assert.equal(rec.record.player, p.address); assert.equal(rec.record.meters, 300); assert.equal(rec.record.points, 300 + 50 * f.nearMisses); assert.equal(rec.record.name, "Orbit");
   const pub = crypto.createPublicKey({ key: Buffer.concat([Buffer.from("302a300506032b6570032100", "hex"), Buffer.from(refereeFromSeed(seed).publicHex, "hex")]), format: "der", type: "spki" });
   assert.ok(crypto.verify(null, Buffer.from(JSON.stringify(rec.record)), pub, Buffer.from(rec.sig, "hex")));
   // the ticket decodes to this run, this wallet, this Arcade and the blob, and the referee signed it
@@ -106,7 +108,7 @@ test("on-chain: a validated run is sealed: stored on Walrus, then a signed ticke
   assert.equal(Buffer.from(t.prefix).toString(), "spacesurf:v1");
   assert.equal(t.arcade, ARCADE); assert.equal(t.player, p.address);
   assert.equal(Buffer.from(t.run_id).toString("hex"), f.chain.run);
-  assert.deepEqual([t.meters, t.near_misses, t.ship, t.lives_used, t.zone, t.blob_id], ["300", "2", "yeti1", "0", "1", "blob_1"]);
+  assert.deepEqual([t.meters, t.near_misses, t.ship, t.lives_used, t.zone, t.blob_id], ["300", String(f.nearMisses), "yeti1", "0", "1", "blob_1"]);
   assert.deepEqual(t.days, [t.day]);
   assert.ok(crypto.verify(null, Buffer.from(s1.ticket, "hex"), pub, Buffer.from(s1.sig, "hex")));
   // sealing again gives the same ticket and doesn't store a second blob
@@ -147,25 +149,58 @@ test("runs need a pilot token and forged tokens fail", async () => {
   assert.equal((await call("POST", "/api/run/start", { pilot: "rookie" }, "abc.def")).status, 401);
 });
 
-test("valid run ranks, cheats and replays are refused", async () => {
+test("the replay referee: a run is flown again from its seed and path; forged runs and replays are refused", async () => {
   const { call, join, advance } = setup();
+  const Sim = (await import("node:module")).createRequire(import.meta.url)("../public/js/sim.js");
   const me = await join("acct-Zippy", "Zippy");
+  const seedOf = (runId) => JSON.parse(Buffer.from(runId.split(".")[0], "base64url").toString()).sd;
+  const b64 = (bytes) => Buffer.from(bytes).toString("base64");
+
+  // an honest run: the server's numbers are its own replay's, whatever the game says
   const { body: s1 } = await call("POST", "/api/run/start", { pilot: "rookie" }, me.token);
-  advance(4000);
-  const ok = await call("POST", "/api/run/finish", { runId: s1.runId, meters: 70, durationMs: 4000 }, me.token);
+  assert.match(s1.seed, /^[0-9a-f]{32}$/); assert.equal(s1.bankLives, 0);
+  const flown = fly(s1.seed, { meters: 250 });
+  advance(flown.result.durationMs + 1000);
+  const ok = await call("POST", "/api/run/finish", { runId: s1.runId, path: flown.path, meters: 99_999, nearMisses: 500 }, me.token);
   assert.equal(ok.body.status, "validated");
+  assert.equal(ok.body.meters, flown.result.meters); assert.equal(ok.body.nearMisses, flown.result.nearMisses);
   assert.equal(ok.body.rank, 1);
-  assert.equal((await call("POST", "/api/run/finish", { runId: s1.runId, meters: 70, durationMs: 4000 }, me.token)).status, 409);
+  assert.equal((await call("POST", "/api/run/finish", { runId: s1.runId, path: flown.path }, me.token)).status, 409);   // only once
 
-  const { body: s2 } = await call("POST", "/api/run/start", { pilot: "blaster" }, me.token);
-  advance(4000);
-  const bad = await call("POST", "/api/run/finish", { runId: s2.runId, meters: 5000, durationMs: 4000 }, me.token);
-  assert.equal(bad.body.status, "rejected");
+  // a path from another run's world doesn't fit this one: it crashes early and the rest doesn't count
+  const { body: s2 } = await call("POST", "/api/run/start", { pilot: "rookie" }, me.token);
+  const other = fly(Sim.newSeed(), { meters: 1500 });
+  advance(other.result.durationMs + 1000);
+  const wrong = (await call("POST", "/api/run/finish", { runId: s2.runId, path: other.path }, me.token)).body;
+  assert.equal(wrong.status, "rejected"); assert.match(wrong.reason, /doesn't match/);
 
-  const { body: s3 } = await call("POST", "/api/run/start", { pilot: "blaster" }, me.token);
-  advance(1000);
-  const slow = await call("POST", "/api/run/finish", { runId: s3.runId, meters: 10, durationMs: 60000 }, me.token);
-  assert.equal(slow.body.status, "rejected");
+  // a rocket that moves faster than it can fly
+  const { body: s3 } = await call("POST", "/api/run/start", { pilot: "rookie" }, me.token);
+  const fast = new Int8Array([0, 0, 120, 0, 0, 0]);
+  advance(5000);
+  const tele = (await call("POST", "/api/run/finish", { runId: s3.runId, path: b64(new Uint8Array(fast.buffer)) }, me.token)).body;
+  assert.equal(tele.status, "rejected"); assert.match(tele.reason, /faster than it can fly/);
+
+  // a run longer than the time since it started (flown ahead of time, or sped up)
+  const { body: s4 } = await call("POST", "/api/run/start", { pilot: "rookie" }, me.token);
+  const long = fly(s4.seed, { meters: 400 });
+  advance(2000);
+  const early = (await call("POST", "/api/run/finish", { runId: s4.runId, path: long.path }, me.token)).body;
+  assert.equal(early.status, "rejected"); assert.match(early.reason, /longer than the time/);
+
+  // no path, or garbage, is refused
+  const { body: s5 } = await call("POST", "/api/run/start", { pilot: "rookie" }, me.token);
+  advance(5000);
+  assert.equal((await call("POST", "/api/run/finish", { runId: s5.runId, path: "%%%", z: 1 }, me.token)).body.status, "rejected");
+
+  // sitting still just crashes into whatever comes: that's the run the server ranks, not a claimed one
+  const { body: s6 } = await call("POST", "/api/run/start", { pilot: "rookie" }, me.token);
+  const still = Sim.create({ seed: seedOf(s6.runId) }), rec = Sim.recorder();
+  still.start();
+  while (!still.state.dead && still.state.steps < 60 * 120) { rec.push(0, 0); still.step(0, 0); }
+  advance(still.result().durationMs + 1000);
+  const sat = (await call("POST", "/api/run/finish", { runId: s6.runId, path: b64(rec.bytes()), meters: 5000 }, me.token)).body;
+  assert.equal(sat.status, "validated"); assert.equal(sat.meters, still.result().meters);
 
   const board = await call("GET", "/api/leaderboard", null, me.token);
   assert.equal(board.body.entries.length, 1);
@@ -184,30 +219,32 @@ test("a worse run does not replace the best", async () => {
   assert.equal((await call("GET", "/api/leaderboard", null, me.token)).body.me.points, 100);
 });
 
-test("points: 1 per metre + 50 per near miss, near misses are capped by distance, board ranks by points", async () => {
+test("points: 1 per metre + 50 per near miss, both from the replay; the board ranks by points", async () => {
   const { call, join, advance } = setup();
   const a = await join("acct-near", "NearMiss");
   const b = await join("acct-far", "FarFlyer");
-  const run = async (who, body, ms = 20000) => {
+  const run = async (who, body, ms = 60000) => {
     const { body: s } = await call("POST", "/api/run/start", { pilot: "rookie" }, who.token);
-    advance(ms + 100);
-    return (await call("POST", "/api/run/finish", { runId: s.runId, durationMs: ms, ...body }, who.token)).body;
+    advance(ms);
+    return (await call("POST", "/api/run/finish", { runId: s.runId, ...body }, who.token)).body;
   };
-  const r1 = await run(a, { meters: 300, nearMisses: 10 });
-  assert.equal(r1.points, 300 + 10 * 50);
-  const r2 = await run(b, { meters: 600, nearMisses: 0 }, 60000);   // flew further, but fewer points than 300 m + 10 near misses
-  assert.equal(r2.points, 600);
-  assert.equal(r2.rank, 2);
-  const r3 = await run(b, { meters: 100, nearMisses: 5000 });   // absurd near-miss count is capped to what 100 m allows
-  assert.equal(r3.points, 100 + 50 * 23);
+  const r1 = await run(a, { meters: 300, nearMisses: 5000 });   // a claimed near-miss count means nothing
+  assert.equal(r1.points, r1.meters + 50 * r1.nearMisses);
+  const r2 = await run(b, { meters: 600 });
+  assert.equal(r2.points, r2.meters + 50 * r2.nearMisses);
   const board = (await call("GET", "/api/leaderboard", null, a.token)).body.entries;
-  assert.deepEqual(board.map((e) => [e.username, e.points]), [["FarFlyer", 1250], ["NearMiss", 800]].sort((x, y) => y[1] - x[1]));
+  assert.deepEqual(board.map((e) => [e.username, e.points]), [["FarFlyer", r2.points], ["NearMiss", r1.points]].sort((x, y) => y[1] - x[1]));
 });
 
 test("streak: 3 days in a row banks 1 life, 6 days +2, saved to the account; a missed day starts over", async () => {
   const DAY = 86_400_000;
   const SEASON = 20794 * DAY + 3_600_000;   // the first day of the 6-month quest season, an hour in
-  const { call, join, login, advance } = setup({}, SEASON);
+  // This test is about quest and streak bookkeeping, not the referee: a stand-in replay returns the stats the test
+  // sends (as JSON in place of a path), so a run can finish the day's quests without being flown
+  const claimed = (seed, bank, bytes) => ({ ok: true, extraSteps: 0, steps: 1, dead: true, ...JSON.parse(Buffer.from(bytes).toString()) });
+  const { call: rawCall, join, login, advance } = setup({ replay: claimed }, SEASON);
+  const call = (method, path, body, token) => rawCall(method, path, path === "/api/run/finish" && body && !body.path
+    ? { runId: body.runId, path: Buffer.from(JSON.stringify({ livesUsed: 0, bankLivesUsed: 0, ...body, runId: undefined })).toString("base64") } : body, token);
   const Traits = (await import("node:module")).createRequire(import.meta.url)("../public/js/traits.js");
   const me = await join("acct-streak", "Streaker");
   const metres = Math.floor(Traits.maxPossibleMeters(130));

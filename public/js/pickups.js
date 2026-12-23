@@ -180,22 +180,9 @@
   // Does a pickup touch the rocket or its rider this frame? Checked along the pickup's whole move this frame
   // (so fast flying can't skip one), against: a ball at the rocket's middle (as before), the hull from nose to
   // nozzle, and the rider sprite. So Stardust is claimed whether it hits the pilot or the rocket.
-  function touches(item, s, prevZ, p, py, B) {
-    const ir = item.kind === "power" ? 0.7 : item.kind === "horn" ? 0.65 : 0.6;   // the pickup's own size
-    const zlo = Math.min(prevZ, s.z), zhi = Math.max(prevZ, s.z);
-    const gapZ = (a, b) => zhi < a ? a - zhi : zlo > b ? zlo - b : 0;   // how far this frame's path misses [a, b] along z
-    const dx = s.x - p.x;
-    // Middle of the rocket (the old pickup ball)
-    const r = item.kind === "power" ? 1.4 : item.kind === "horn" ? 1.45 : 1.2;
-    if (Math.hypot(dx, s.y - py, gapZ(p.z, p.z)) < r) return true;
-    if (!B) return false;
-    // Hull, nose tip to nozzle
-    if (Math.hypot(dx, s.y - p.y, gapZ(p.z + B.front, p.z + B.back)) < B.hullR + ir) return true;
-    // Rider: the sprite's box above the cockpit
-    const ex = Math.max(0, Math.abs(dx) - B.riderHalfW);
-    const ey = Math.max(0, s.y - (p.y + B.riderTop), (p.y + B.riderBottom) - s.y);
-    return Math.hypot(ex, ey, gapZ(p.z + B.riderZ - 0.3, p.z + B.riderZ + 0.3)) < ir;
-  }
+  // The pickups' look and feel. Where they are, what they do and when they're collected is decided by js/sim.js
+  // (the same rules the server's replay runs); this shows the simulation's items and reacts to its events.
+  // api: { sparkle(pos, color) }
   function create(scene, api) {
     const tex = c => new THREE.CanvasTexture(c);
     const symbols = {}, iconUrls = {};
@@ -207,14 +194,9 @@
     let pops = [];
     const dustTex = tex(stardustCanvas()), hornTex = tex(hornCanvas());
 
-    let items = [];
-    const active = {}, activeMax = {};
-    let lives = 0, meter = 0, runDust = 0, revive = 0;
-    let runPowerups = 0, runHorns = 0, livesUsed = 0;   // counted for quests
-    // Streak lives a banked stock from quest streaks, on top of the Stardust lives and the cap.
-    // Spent only after the run's Stardust lives are gone; what's left stays in the bank.
-    let bankStart = 0, bankLives = 0, bankUsed = 0;
-    let nextDust = 0, nextPower = 0, nextHorn = 0;
+    const views = new Map();   // the simulation's item id -> its sprite
+    const activeMax = {};
+    let sim = null, bankStart = 0;
 
     // HUD
     const $ = id => document.getElementById(id);
@@ -235,123 +217,83 @@
       return sp;
     };
 
-    function addItem(kind, type, x, y, z) {
+    function addView(it) {
       let sprite, parts = null;
-      if (kind === "power") {
+      if (it.kind === "power") {
         // Power-ups float inside a water bubble: body behind, symbol in the middle, shine in front
         sprite = new THREE.Group();
-        parts = { glow: spriteOf(glowTex, BUBBLE * 2.4, true), back: spriteOf(bubbleBacks[type], BUBBLE), icon: spriteOf(symbols[type], SYMBOL), front: spriteOf(bubbleFront, BUBBLE) };
-        parts.glow.material.color.set(TYPES[type].color);
+        parts = { glow: spriteOf(glowTex, BUBBLE * 2.4, true), back: spriteOf(bubbleBacks[it.type], BUBBLE), icon: spriteOf(symbols[it.type], SYMBOL), front: spriteOf(bubbleFront, BUBBLE) };
+        parts.glow.material.color.set(TYPES[it.type].color);
         parts.glow.position.z = -0.1; parts.back.position.z = -0.05; parts.front.position.z = 0.05;
         sprite.add(parts.glow, parts.back, parts.icon, parts.front);
       } else {
-        sprite = spriteOf(kind === "horn" ? hornTex : dustTex, kind === "horn" ? HORN_SIZE : DUST_SIZE, kind !== "horn");
+        sprite = spriteOf(it.kind === "horn" ? hornTex : dustTex, it.kind === "horn" ? HORN_SIZE : DUST_SIZE, it.kind !== "horn");
       }
-      sprite.position.set(x, y, z);
+      sprite.position.set(it.x, it.y, it.z);
       scene.add(sprite);
-      const item = { kind, type, sprite, parts, baseY: y, phase: Math.random() * 6, size: kind === "horn" ? HORN_SIZE : DUST_SIZE };
-      items.push(item);
-      return item;
+      views.set(it.id, { it, kind: it.kind, sprite, parts, phase: Math.random() * 6, size: it.kind === "horn" ? HORN_SIZE : DUST_SIZE, faded: false });
+    }
+    function dropView(id) {
+      const v = views.get(id);
+      if (!v) return;
+      scene.remove(v.sprite);
+      v.sprite.traverse(o => { if (o.material) o.material.dispose(); });
+      views.delete(id);
     }
 
-    function spawnDustPattern() {
-      const n = Math.floor(rand(5, 11));
-      const x0 = rand(-api.boundX + 0.5, api.boundX - 0.5), y0 = rand(-api.boundY + 0.5, api.boundY - 0.5);
-      const shape = Math.floor(Math.random() * 3);   // 0 line, 1 wave, 2 diagonal
-      const dx = rand(-0.5, 0.5), dy = rand(-0.4, 0.4);
-      for (let i = 0; i < n; i++) {
-        let x = x0, y = y0;
-        if (shape === 1) { x = x0 + Math.sin(i * 0.7) * 2.2; }
-        if (shape === 2) { x = x0 + dx * i; y = y0 + dy * i; }
-        x = Math.max(-api.boundX, Math.min(api.boundX, x));
-        y = Math.max(-api.boundY, Math.min(api.boundY, y));
-        addItem("stardust", null, x, y + api.hitOffsetY, api.spawnZ() - i * 5);
-      }
-    }
-
-    function onField() { return items.filter(i => i.kind === "power").map(i => i.type); }
-
-    function spawnPower(zoneId) {
-      const types = allowedTypes(zoneId, onField());
-      if (!types.length) return null;
-      const type = pickType(types);
-      // Within the central 75% of the flying area, so it's always in view and reachable
-      return addItem("power", type, rand(-api.boundX * 0.75, api.boundX * 0.75), rand(-api.boundY * 0.75, api.boundY * 0.75) + api.hitOffsetY, api.spawnZ());
-    }
-
-    function addStardust(n) {
-      runDust += n;
-      meter += n;
-      let gained = false;
-      while (meter >= P.stardustPerLife && lives < P.maxLives) { meter -= P.stardustPerLife; lives++; gained = true; }
-      if (lives >= P.maxLives) meter = Math.min(meter, P.stardustPerLife);
-      if (gained) { popup("EXTRA LIFE", "#6ee7a8"); sfx("life"); }
-    }
-
-    function activate(type, zoneId, fromMystery) {
-      if (type === "mystery") {
-        const pool = allowedTypes(zoneId, []).filter(t => t !== "mystery");
-        return activate(pickType(pool), zoneId, true);
-      }
-      const label = (fromMystery ? "MYSTERY: " : "") + TYPES[type].name;
-      // Each power-up has its own tone; after a Mystery Box roll, the revealed power's tone follows
-      if (fromMystery) { sfx("mystery"); setTimeout(() => sfx(type), 260); } else sfx(type);
-      if (type === "nova") { api.nova(); popup(label, TYPES.nova.color); return type; }
-      const extending = (active[type] || 0) > 0;
-      active[type] = (extending ? active[type] : 0) + TYPES[type].seconds;
-      activeMax[type] = active[type];
-      popup(label + (extending ? " +" + TYPES[type].seconds + "s" : ""), TYPES[type].color);
-      return type;
-    }
-
-    function collect(item, zoneId) {
-      if (item.kind === "stardust") { sfx("stardust"); addStardust(1); api.sparkle(item.sprite.position, 0xffd27a); }
-      else if (item.kind === "horn") { runHorns++; sfx("horn"); addStardust(P.hornStardust); popup("GOLDEN HORN +" + P.hornStardust, "#ffd45a"); api.sparkle(item.sprite.position, 0xffd45a); }
-      else {
-        runPowerups++;
-        sfx("bubble");
-        activate(item.type, zoneId);
-        // The bubble pops: an expanding ring plus a splash of droplets
-        const ring = spriteOf(bubbleBacks[item.type], BUBBLE);
-        ring.position.copy(item.sprite.position);
-        scene.add(ring);
-        pops.push({ ring, life: 0.3 });
-        api.sparkle(item.sprite.position, 0xbfe8ff);
-        api.sparkle(item.sprite.position, parseInt(TYPES[item.type].color.slice(1), 16));
-      }
-    }
-
-    function removeItem(item) {
-      scene.remove(item.sprite);
-      item.sprite.traverse(o => { if (o.material) o.material.dispose(); });
-    }
-
-    function reset() {
-      items.forEach(removeItem);
-      items = [];
+    // A new run (sim) or none (null): clears every pickup on screen
+    function reset(s) {
+      Array.from(views.keys()).forEach(dropView);
       pops.forEach(pp => { scene.remove(pp.ring); pp.ring.material.dispose(); });
       pops = [];
-      Object.keys(active).forEach(k => { active[k] = 0; });
-      lives = 0; meter = 0; runDust = 0; revive = 0;
-      runPowerups = 0; runHorns = 0; livesUsed = 0;
-      bankLives = bankStart; bankUsed = 0;
-      nextDust = P.firstAt; nextPower = P.firstAt + rand(0, 3); nextHorn = P.firstAt + rand(30, 60);
+      Object.keys(activeMax).forEach(k => { delete activeMax[k]; });
+      sim = s || null;
       popTimer = 0; hud.pop.style.opacity = 0;
       updateHud();
     }
 
+    // The simulation's events for pickups
+    function onEvent(e) {
+      if (e.e === "item") addView(e.it);
+      else if (e.e === "itemGone") dropView(e.it.id);
+      else if (e.e === "collect") {
+        const v = views.get(e.it.id), pos = v ? v.sprite.position.clone() : new THREE.Vector3(e.it.x, e.it.y, e.it.z);
+        if (e.it.kind === "stardust") { sfx("stardust"); api.sparkle(pos, 0xffd27a); }
+        else if (e.it.kind === "horn") { sfx("horn"); popup("GOLDEN HORN +" + P.hornStardust, "#ffd45a"); api.sparkle(pos, 0xffd45a); }
+        else {
+          sfx("bubble");
+          // The bubble pops: an expanding ring plus a splash of droplets
+          const ring = spriteOf(bubbleBacks[e.it.type], BUBBLE);
+          ring.position.copy(pos);
+          scene.add(ring);
+          pops.push({ ring, life: 0.3 });
+          api.sparkle(pos, 0xbfe8ff);
+          api.sparkle(pos, parseInt(TYPES[e.it.type].color.slice(1), 16));
+        }
+        dropView(e.it.id);
+      } else if (e.e === "power") {
+        const label = (e.mystery ? "MYSTERY: " : "") + TYPES[e.type].name;
+        // Each power-up has its own tone; after a Mystery Box roll, the revealed power's tone follows
+        if (e.mystery) { sfx("mystery"); setTimeout(() => sfx(e.type), 260); } else sfx(e.type);
+        if (sim && sim.state.active[e.type]) activeMax[e.type] = sim.state.active[e.type];
+        popup(label + (e.extending ? " +" + TYPES[e.type].seconds + "s" : ""), TYPES[e.type].color);
+      } else if (e.e === "lifeGained") { popup("EXTRA LIFE", "#6ee7a8"); sfx("life"); }
+      else if (e.e === "lifeUsed") { sfx("lifeUsed"); popup(e.bank ? "STREAK LIFE USED" : "LIFE USED", e.bank ? "#ff9a5a" : "#6ee7a8"); }
+    }
+
     let lastHud = "";
     function updateHud() {
-      const key = runDust + "|" + meter + "|" + lives + "|" + bankLives;
+      const st = sim ? sim.state : { runDust: 0, meter: 0, lives: 0, bankLives: bankStart, active: {} };
+      const key = st.runDust + "|" + st.meter + "|" + st.lives + "|" + st.bankLives;
       if (key !== lastHud) {
         lastHud = key;
-        hud.dust.textContent = (lives >= P.maxLives ? "MAX" : meter + "/" + P.stardustPerLife);
-        hud.bar.style.width = (Math.min(1, meter / P.stardustPerLife) * 100) + "%";
-        hud.lives.innerHTML = lives + (bankLives > 0 ? ' <span class="bank" title="Streak lives">+' + bankLives + "</span>" : "");
+        hud.dust.textContent = (st.lives >= P.maxLives ? "MAX" : st.meter + "/" + P.stardustPerLife);
+        hud.bar.style.width = (Math.min(1, st.meter / P.stardustPerLife) * 100) + "%";
+        hud.lives.innerHTML = st.lives + (st.bankLives > 0 ? ' <span class="bank" title="Streak lives">+' + st.bankLives + "</span>" : "");
       }
       // Active power-up icons with countdown rings
       ["dash", "magnet", "slow", "radar"].forEach(t => {
-        const left = active[t] || 0;
+        const left = st.active[t] || 0;
         let el = powerEls[t];
         if (left > 0) {
           if (!el) {
@@ -361,7 +303,7 @@
             el.querySelector("img").src = iconUrls[t];
             hud.power.appendChild(el);
           }
-          const pct = Math.max(0, Math.min(1, left / (activeMax[t] || 1))) * 100;
+          const pct = Math.max(0, Math.min(1, left / (activeMax[t] || left || 1))) * 100;
           el.style.background = "conic-gradient(" + TYPES[t].color + " " + pct + "%, rgba(255,255,255,0.12) 0)";
           el.querySelector("span").textContent = Math.ceil(left) + "s";
         } else if (el) {
@@ -372,70 +314,50 @@
     }
 
     // Keep every pickup moving: bubbles wobble and bob with the symbol swaying inside,
-    // Stardust spins and twinkles, Golden Horns sway and pulse
-    function animate(item, now, dt) {
-      const t = now + item.phase, s = item.sprite;
-      if (item.kind === "power") {
-        if (!item.homing) s.position.y = item.baseY + Math.sin(t * 2.2) * 0.25;
+    // Stardust spins and twinkles, Golden Horns sway and pulse (the bob is only for show)
+    function animate(v, now) {
+      const t = now + v.phase, s = v.sprite, homing = v.it.homing;
+      if (v.kind === "power") {
+        if (!homing) s.position.y = v.it.y + Math.sin(t * 2.2) * 0.25;
         const w = Math.sin(t * 4.5) * 0.07, w2 = Math.sin(t * 3.1) * 0.04;
-        item.parts.back.scale.set(BUBBLE * (1 + w + w2), BUBBLE * (1 - w + w2), 1);
-        item.parts.front.scale.set(BUBBLE * (1 + w + w2), BUBBLE * (1 - w + w2), 1);
-        item.parts.icon.material.rotation = Math.sin(t * 1.7) * 0.35;
-        item.parts.icon.position.set(Math.sin(t * 1.3) * 0.12, Math.sin(t * 2.6) * 0.1, 0);
+        v.parts.back.scale.set(BUBBLE * (1 + w + w2), BUBBLE * (1 - w + w2), 1);
+        v.parts.front.scale.set(BUBBLE * (1 + w + w2), BUBBLE * (1 - w + w2), 1);
+        v.parts.icon.material.rotation = Math.sin(t * 1.7) * 0.35;
+        v.parts.icon.position.set(Math.sin(t * 1.3) * 0.12, Math.sin(t * 2.6) * 0.1, 0);
         const pulse = SYMBOL * (1 + Math.sin(t * 5) * 0.05);
-        item.parts.icon.scale.set(pulse, pulse, 1);
+        v.parts.icon.scale.set(pulse, pulse, 1);
         // Coloured glow pulses; far away the whole bubble is drawn larger so it can be spotted early
-        item.parts.glow.material.opacity = 0.8 + Math.sin(t * 3.2) * 0.2;
-        if (!item.homing) s.scale.setScalar(1 + Math.min(4, Math.max(0, -s.position.z) / 60));
-      } else if (item.kind === "horn") {
-        if (!item.homing) s.position.y = item.baseY + Math.sin(t * 2.2) * 0.2;
+        v.parts.glow.material.opacity = 0.8 + Math.sin(t * 3.2) * 0.2;
+        if (!homing) s.scale.setScalar(1 + Math.min(4, Math.max(0, -s.position.z) / 60));
+      } else if (v.kind === "horn") {
+        if (!homing) s.position.y = v.it.y + Math.sin(t * 2.2) * 0.2;
         // Turns like a spinning coin: narrows to its edge and back
-        const pulse = item.size * (1 + Math.sin(t * 4) * 0.06);
+        const pulse = v.size * (1 + Math.sin(t * 4) * 0.06);
         s.scale.set(pulse * (0.3 + 0.7 * Math.abs(Math.cos(t * 2.2))), pulse, 1);
       } else {
         // Stardust: slow spin and a gentle twinkle. Far away it is drawn larger so it can be spotted early;
         // it shrinks back to its normal size as it reaches the rocket.
         const far = 1 + Math.min(3, Math.max(0, -s.position.z) / 100);
-        const k = item.size * far * (1 + Math.sin(t * 5) * 0.1);
+        const k = v.size * far * (1 + Math.sin(t * 5) * 0.1);
         s.scale.set(k * (0.55 + 0.45 * Math.abs(Math.cos(t * 3))), k, 1);   // coin-like turn
       }
     }
 
-    // dt: frame time; speed: world speed; t: seconds into the run; zoneId: current zone; playing: run in progress
-    function update(dt, speed, t, zoneId, playing) {
-      if (playing) {
-        Object.keys(active).forEach(k => { if (active[k] > 0) active[k] = Math.max(0, active[k] - dt); });
-        if (revive > 0) revive = Math.max(0, revive - dt);
-        if (t >= nextDust) { spawnDustPattern(); nextDust = t + rand(2.5, 4.5); }
-        if (t >= nextPower) { spawnPower(zoneId); nextPower = t + rand(P.powerGapMin, P.powerGapMax); }
-        if (t >= nextHorn) { addItem("horn", null, rand(-api.boundX + 0.5, api.boundX - 0.5), rand(-api.boundY + 0.5, api.boundY - 0.5) + api.hitOffsetY, api.spawnZ()); nextHorn = t + rand(80, 140); }
-      }
-      const p = api.player(), py = p.y + api.hitOffsetY;
-      const magnet = playing && (active.magnet || 0) > 0;
+    // Every frame: put each sprite where the simulation has its item, animate, fade missed ones out
+    function update(dt, speed) {
       const now = performance.now() / 1000;
-      items = items.filter(item => {
-        const s = item.sprite.position;
-        // Magnet: once caught, a collectible homes in on the rocket instead of flying past with the world
-        if (magnet && item.kind !== "power" && !item.homing && s.z > -45 && s.z < 3 && Math.hypot(s.x - p.x, s.y - py) < P.magnetRadius) item.homing = true;
-        const prevZ = s.z;
-        if (item.homing) {
-          const k = Math.min(1, dt * 9);
-          s.x += (p.x - s.x) * k; s.y += (py - s.y) * k; s.z += (p.z - s.z) * k;
-        } else {
-          s.z += speed * dt;
-        }
-        animate(item, now, dt);
+      views.forEach(v => {
+        const s = v.sprite.position;
+        s.set(v.it.x, v.it.y, v.it.z);
+        animate(v, now);
         // Once a missed pickup is past the rocket it fades out, so it doesn't flare up as it passes the camera
-        if (!item.homing) {
-          const fade = s.z > p.z ? Math.max(0, 1 - (s.z - p.z) / 4) : 1;
-          if (fade < 1 || item.faded) {
-            item.faded = true;
-            item.sprite.traverse(o => { if (o.material) o.material.opacity = Math.min(o.material.opacity, fade); });
+        if (!v.it.homing) {
+          const fade = s.z > 0 ? Math.max(0, 1 - s.z / 4) : 1;
+          if (fade < 1 || v.faded) {
+            v.faded = true;
+            v.sprite.traverse(o => { if (o.material) o.material.opacity = Math.min(o.material.opacity, fade); });
           }
         }
-        if (playing && touches(item, s, prevZ, p, py, api.body)) { collect(item, zoneId); removeItem(item); return false; }
-        if (s.z > api.despawnZ) { removeItem(item); return false; }
-        return true;
       });
       pops = pops.filter(pp => {
         pp.life -= dt;
@@ -451,33 +373,10 @@
     }
 
     return {
-      update, reset, activate: (type, zoneId) => activate(type, zoneId),
-      speedFactor() { return ((active.dash || 0) > 0 ? P.dashSpeedMult : 1) * ((active.slow || 0) > 0 ? P.slowSpeedMult : 1); },
-      dashing: () => (active.dash || 0) > 0,
-      slowed: () => (active.slow || 0) > 0,
-      radarOn: () => (active.radar || 0) > 0,
-      magnetOn: () => (active.magnet || 0) > 0,
-      reviving: () => revive > 0,
-      // Used when the rocket hits something it can't smash: spends a life if one is in stock
-      tryUseLife() {
-        if (lives <= 0 && bankLives <= 0) return false;
-        const fromBank = lives <= 0;
-        if (fromBank) { bankLives--; bankUsed++; } else lives--;
-        livesUsed++;
-        sfx("lifeUsed");
-        revive = P.reviveSeconds;
-        addStardust(0);
-        popup(fromBank ? "STREAK LIFE USED" : "LIFE USED", fromBank ? "#ff9a5a" : "#6ee7a8");
-        return true;
-      },
-      stats: () => ({ stardust: runDust, lives, meter, powerups: runPowerups, horns: runHorns, livesUsed, bankLives, bankUsed }),
-      // Streak lives available for the next run
-      setBank(n) { bankStart = Math.max(0, Math.floor(n) || 0); bankLives = bankStart; bankUsed = 0; updateHud(); },
-      // Test hooks
-      _debug: {
-        items: () => items, active, spawn: (kind, type, x, y, z) => addItem(kind, type, x, y, z),
-        addStardust, setNext(d, pw, h) { nextDust = d; nextPower = pw; nextHorn = h; }, spawnPower,
-      },
+      update, reset, onEvent,
+      // Streak lives shown before a run starts
+      setBank(n) { bankStart = Math.max(0, Math.floor(n) || 0); if (!sim) { lastHud = ""; updateHud(); } },
+      _debug: { views: () => views },
     };
   }
 

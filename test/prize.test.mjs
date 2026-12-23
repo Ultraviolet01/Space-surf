@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createApp } from "../server/core.mjs";
+import { finishBody } from "./fly.mjs";
 import { memoryStore } from "../server/store.mjs";
 import { testWallet } from "./wallet.mjs";
 import { splitPrize, formatUnits, SPLIT, LOFI_COIN } from "../server/prize.mjs";
@@ -26,6 +27,7 @@ function setup({ chain = () => ({}), paid = new Map(), env = ENV, startAt = 1_70
   const app = createApp({ store: memoryStore(), secret: "s3cret", now: () => t, env, sui: null, prize, lofi });
   const call = async (method, path, body, token) => {
     if (path === "/api/run/start" && body && !("pilot" in body)) body = { ...body, pilot: "yeti1" };   // ranked runs are flown by the wallet's Yeti
+    if (path === "/api/run/finish") body = finishBody(body);   // a real path for the referee, flown by the test autopilot
     const r = await app.handle(new Request("http://x" + path, { method, headers: { "content-type": "application/json", ...(token ? { authorization: "Bearer " + token } : {}) }, body: body ? JSON.stringify(body) : undefined }));
     return { status: r.status, body: await r.json() };
   };

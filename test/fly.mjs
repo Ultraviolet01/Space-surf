@@ -1,0 +1,49 @@
+// Test autopilot: flies a real run of the shared simulation (public/js/sim.js) from a seed, dodging what's ahead, until it
+// reaches `meters` (then the run is ended, as with End run) or crashes. Gives the path the referee replays.
+import { createRequire } from "node:module";
+const Sim = createRequire(import.meta.url)("../public/js/sim.js");
+
+export function fly(seed, { meters = 300, bankLives = 0, maxSeconds = 600 } = {}) {
+  const sim = Sim.create({ seed, bankLives }), rec = Sim.recorder();
+  sim.start();
+  const BX = Sim.BOUND_X - 0.4, BY = Sim.BOUND_Y - 0.4, OFF = Sim.HIT_OFFSET_Y;
+  let goal = { x: 0, y: 0 }, replan = 0;
+  while (!sim.state.dead && sim.meters() < meters && sim.state.steps < maxSeconds * 60) {
+    const S = sim.state, speed = sim.speed();
+    if (--replan <= 0) {
+      // Pick the spot with the most room from where everything ahead will be when it gets here
+      const ahead = S.obstacles.filter((o) => o.z < 1 && o.z > -speed * 1.3).map((o) => {
+        const t = Math.max(0, -o.z / speed);
+        return { x: o.x + o.vx * t, y: o.y + o.vy * t - OFF, r: o.hitR + Sim.HIT_R + 0.35, t };
+      });
+      let best = -Infinity;
+      for (let gx = -BX; gx <= BX + 1e-9; gx += BX / 7) for (let gy = -BY; gy <= BY + 1e-9; gy += BY / 4) {
+        let room = Infinity;
+        for (const a of ahead) {
+          // closer in time counts more; how far the rocket must travel to get there counts against a spot
+          const d = Math.sqrt((gx - a.x) ** 2 + (gy - a.y) ** 2) - a.r;
+          room = Math.min(room, d * (1 + a.t));
+        }
+        const travel = Math.sqrt((gx - S.x) ** 2 + (gy - S.y) ** 2);
+        const score = Math.min(room, 50) - travel * 0.15;
+        if (score > best) { best = score; goal = { x: gx, y: gy }; }
+      }
+      replan = 3;
+    }
+    const q = sim.legal(goal.x, goal.y);
+    rec.push(q.qx, q.qy);
+    if (sim.step(q.qx, q.qy) === null) throw new Error("autopilot made an illegal move");
+  }
+  const bytes = rec.bytes();
+  return { path: Buffer.from(bytes).toString("base64"), bytes, result: sim.result() };
+}
+
+// For tests: a /api/run/finish body with no path gets a real one, flown by the autopilot from the run's own seed (read from
+// the run id, a signed token whose payload is plain JSON) to the `meters` the test asks for. Other fields are kept as sent.
+export function finishBody(body) {
+  if (!body || body.path !== undefined || typeof body.runId !== "string" || !Number.isInteger(body.meters)) return body;
+  let t;
+  try { t = JSON.parse(Buffer.from(body.runId.split(".")[0], "base64url").toString()); } catch { return body; }
+  if (!t || !t.sd) return body;
+  return { ...body, path: fly(t.sd, { meters: body.meters, bankLives: t.bk || 0 }).path };
+}

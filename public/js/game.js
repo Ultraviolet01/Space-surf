@@ -8,9 +8,10 @@
   const G = root.SkimConfig.game;
 
   // ---------- Tuning (change these to adjust the feel) ----------
-  const BOUND_X = 7, BOUND_Y = 4.2;   // play area half-width and half-height
-  const HIT_R = 0.6;                  // player hitbox radius (smaller than the visible rocket + rider)
-  const HIT_OFFSET_Y = 0.35;          // hitbox centre, above the rocket's middle
+  // The gameplay rules (obstacles, pickups, lives, distance, near misses) live in js/sim.js, shared with the server's
+  // replay referee. This file draws that simulation and turns the player's steering into the rocket's path.
+  const Sim = root.SkimSim;
+  const BOUND_X = Sim.BOUND_X, BOUND_Y = Sim.BOUND_Y, HIT_OFFSET_Y = Sim.HIT_OFFSET_Y, DT = Sim.DT;
   const STEER_SPEED = 14;             // max sideways speed (keyboard)
   const STEER_ACCEL = 70;
   const POINTER_SPEED_X = 20, POINTER_SPEED_Y = 16;   // mouse/touch: faster, so the rocket keeps up with the pointer
@@ -20,35 +21,6 @@
   const TOUCH_SMOOTH = 16;     // how quickly the rocket closes the gap to the finger (per second, frame-rate independent)
   const TOUCH_MAX = 1.25;      // top speed vs. mouse steering, so a flick isn't a teleport
   const MAX_UP = 10;                  // max up/down speed (keyboard)
-  const NEAR_MISS_MARGIN = 1.3;       // extra distance that still counts as a near miss
-
-  const SPAWN_Z = -260, DESPAWN_Z = 12;
-  const START_SPACING = 30, MIN_SPACING = 11, SPACING_SHRINK = 0.003;   // obstacles close up gradually: tightest after about 6,300 m
-  const CLUSTER_START = 120, TRIPLE_START = 400;
-  const SAFE_MARGIN = 1.2;
-
-  // Obstacle mix per zone (zones and their lengths are in js/config.js). Every zone keeps the safe path.
-  const ZONE_RULES = {
-    outer: { rock: 0.55, huge: 0.15, drift: 1.5, rockDrift: 0 },     // balanced mix
-    belt: { rock: 0.92, huge: 0.24, drift: 1.0, rockDrift: 0.3 },    // nearly all asteroids, more huge ones
-    drift: { rock: 0.3, huge: 0.08, drift: 4.5, rockDrift: 1.5 },    // mostly debris, drifting hard sideways
-    deep: { rock: 0.6, huge: 0.2, drift: 2.0, rockDrift: 0.5 },      // shorter view distance (see js/scenery.js)
-    milky: { rock: 0.5, huge: 0.22, drift: 2.5, rockDrift: 0.8 },    // finale: everything moves, more huge rocks
-  };
-  // A new zone's mix fades in over this distance, starting from the previous zone's mix, so crossing a
-  // gate never makes the field suddenly much more crowded (the Belt used to jump from 22% to 29% of the
-  // flying area blocked in one step).
-  const ZONE_RAMP_M = 800;
-  function zoneRulesAt(z, zones) {
-    const cur = ZONE_RULES[z.zone.id] || ZONE_RULES.outer;
-    if (z.number <= 1) return cur;
-    const prev = ZONE_RULES[zones[(z.index - 1 + zones.length) % zones.length].id] || ZONE_RULES.outer;
-    const t = Math.min(1, Math.max(0, z.intoZone / ZONE_RAMP_M));
-    if (t >= 1) return cur;
-    const out = {};
-    for (const k in cur) out[k] = prev[k] + (cur[k] - prev[k]) * t;
-    return out;
-  }
 
   const rand = (a, b) => a + Math.random() * (b - a);
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -412,32 +384,32 @@
     let flashTimer = 0;
     const sparkMats = {};
     const pickups = root.SkimPickups.create(scene, {
-      player: () => player.position, hitOffsetY: HIT_OFFSET_Y, boundX: BOUND_X, boundY: BOUND_Y,
-      // The rocket and rider's shape (relative to the player), so pickups are collected wherever they touch:
-      // the hull from nose tip to nozzle, and the rider sprite above the cockpit
-      body: { front: -1.9, back: 1.4, hullR: 0.45, riderZ: 0.15, riderHalfW: 0.65, riderBottom: 0.3, riderTop: 1.95 },
-      spawnZ: () => spawnZ(), despawnZ: DESPAWN_Z,
       sparkle: (pos, color) => {
         if (!sparkMats[color]) sparkMats[color] = new THREE.MeshBasicMaterial({ color });
         burst(pos, [sparkMats[color]], 6, 3);
       },
-      nova: () => {
-        // Clear every small obstacle in view; huge asteroids stay
-        obstacles.forEach(o => { if (!o.huge && o.mesh.position.z > -230) smash(o); });
-        flashTimer = 0.5;
-        shake = Math.max(shake, 0.2);
-      },
     });
 
+    // The simulation's obstacles, drawn: one mesh per obstacle id
+    const obMeshes = new Map();
+    function obstacleMesh(ob) {
+      const mesh = ob.kind === "rock" ? new THREE.Mesh(rockGeos[ob.geo % rockGeos.length], rockMat) : new THREE.Mesh(debris[ob.kind].geo, debris[ob.kind].mat);
+      mesh.scale.setScalar(ob.scale);
+      mesh.rotation.set(rand(0, 6.3), rand(0, 6.3), rand(0, 6.3));
+      mesh.userData.spin = new THREE.Vector3(rand(-1, 1), rand(-1, 1), rand(-1, 1)).multiplyScalar(ob.vx ? 2 : 0.5);
+      mesh.position.set(ob.x, ob.y, ob.z);
+      scene.add(mesh);
+      obMeshes.set(ob.id, mesh);
+    }
+    function dropMesh(id) { const m = obMeshes.get(id); if (m) { scene.remove(m); obMeshes.delete(id); } }
     // Destroy an obstacle with a burst of pieces (Dash, Nova, revive)
     let lastSmashSound = 0;
-    function smash(o) {
+    function smash(ob) {
       // One crunch per burst (Nova can smash many at once)
       if (performance.now() - lastSmashSound > 70) { lastSmashSound = performance.now(); sfx("smash"); }
-      if (o.gone) return;
-      o.gone = true;
-      burst(o.mesh.position, [o.mesh.material], 10, 6);
-      scene.remove(o.mesh);
+      const m = obMeshes.get(ob.id);
+      if (m) burst(m.position, [m.material], 10, 6);
+      dropMesh(ob.id);
     }
 
     // ---------- Input ----------
@@ -503,48 +475,42 @@
     window.addEventListener("pointercancel", release);
 
     // ---------- Run state ----------
-    let state = "menu", deadAt = 0, runStartedAt = 0;
-    let distance = 0, sinceSpawn = 0, nextSpacing = START_SPACING;
-    let obstacles = [], bits = [];
+    let state = "menu", deadAt = 0;
+    let sim = null, rec = null, acc = 0, runBank = 0;   // this run's simulation, its recorded path, unspent step time
+    let bits = [];
     const vel = { x: 0, y: 0 };
-    const safe = { x: 0, y: 0 };
-    let shake = 0, idleY = 0, runTime = 0, newBestShown = false;
-    let nearMisses = 0, nearTimer = 0;
+    let shake = 0, idleY = 0, newBestShown = false;
+    let nearTimer = 0;
     // Pause: the world freezes; Resume counts down 3, 2, 1 before the run goes on. Paused time doesn't count as run time.
-    let paused = false, counting = false, pausedAt = 0, countTimer = null;
+    let paused = false, counting = false, countTimer = null;
     // New high score: the rocket is drawn on its own into the celebration screen (see celebrate)
     let celebrating = false;
     let setup = { bestToBeat: 0 };
 
-    const meters = () => Math.floor(distance / G.unitsPerMeter);
-    const score = () => root.SkimTraits.computeScore(meters(), nearMisses);   // points: 1 per metre + 50 per near miss
+    const meters = () => (sim ? sim.meters() : 0);
+    const score = () => root.SkimTraits.computeScore(meters(), sim ? sim.state.nearMisses : 0);   // points: 1 per metre + 50 per near miss
     const baseSpeed = () => root.SkimTraits.speedAt(meters());
-    // Past the early ramp the world keeps speeding up. To stay fair: obstacles spawn further ahead
-    // (about 2.4 s of warning), groups never get closer in time than at rampSpeed, and steering scales up.
+    const spawnZ = () => -Math.min(880, Math.max(260, baseSpeed() * 2.4));
     const speedScale = () => Math.max(1, baseSpeed() / G.rampSpeed);
     const steerScale = () => Math.min(1.8, Math.sqrt(speedScale()));
-    const spawnZ = () => -Math.min(880, Math.max(260, baseSpeed() * 2.4));
-    const currentSpacing = () => Math.max(START_SPACING - meters() * SPACING_SHRINK, MIN_SPACING * speedScale());
 
     function clearField() {
       gates.forEach(g => scene.remove(g));
       gates = []; gateFor = -1; zoneFlashTimer = 0; hud.zoneFlash.style.opacity = 0;
-      obstacles.forEach(o => scene.remove(o.mesh));
+      obMeshes.forEach(m => scene.remove(m)); obMeshes.clear();
       bits.forEach(b => scene.remove(b.mesh));
-      obstacles = []; bits = [];
+      bits = [];
     }
 
     function toReady() {
       if (paused || counting) finishPause();
       stopCelebrate();
       clearField();
-      distance = 0; sinceSpawn = 0; nextSpacing = START_SPACING;
-      vel.x = vel.y = 0; safe.x = safe.y = 0; pointerTarget.x = pointerTarget.y = 0;
-      nearMisses = 0;
-      runTime = 0;
+      sim = null; rec = null; acc = 0;
+      vel.x = vel.y = 0; pointerTarget.x = pointerTarget.y = 0;
       newBestShown = false;
       hud.newBest.classList.remove("show");
-      pickups.reset();
+      pickups.reset(null);
       zoneKey = null; bannerTimer = 0;
       hud.zoneBanner.style.opacity = 0;
       scenery.setZone("outer", true);
@@ -561,20 +527,26 @@
       stopCelebrate();
       if (root.SkimAudio) { root.SkimAudio.setEngine(false, 0, false); root.SkimAudio.setZone(0); }
       clearField();
-      pickups.reset();
+      sim = null;
+      pickups.reset(null);
       state = "menu";
       player.position.z = 0;
       player.visible = true;
       hud.root.style.display = "none";
     }
 
+    // A run: the world comes from a seed (the server's, for a ranked run) and every step of the rocket's path is recorded
     function start() {
       sfx("launch");
       state = "playing";
-      runStartedAt = performance.now();
-      runTime = 0;
+      runBank = Math.max(0, Math.floor(setup.bankLives || 0));
+      sim = Sim.create({ seed: setup.seed || Sim.newSeed(), bankLives: runBank });
+      setup.seed = null;   // one seed per run
+      rec = Sim.recorder(); acc = 0;
+      player.position.x = 0; player.position.y = 0; vel.x = vel.y = 0; pointerTarget.x = pointerTarget.y = 0;
+      pickups.reset(sim);
       scenery.warp();
-      for (let z = -90; z > SPAWN_Z; z -= START_SPACING) spawnGroup(z);
+      handle(sim.start());
       if (hooks.onStart) hooks.onStart();
     }
 
@@ -582,7 +554,6 @@
       if (state !== "playing") return;
       if (counting) { clearTimeout(countTimer); counting = false; hud.countdown.className = ""; }   // paused again mid-countdown
       else if (paused) return;
-      else pausedAt = performance.now();
       paused = true;
       for (const k in keys) keys[k] = false;
       if (root.SkimAudio) root.SkimAudio.setEngine(false, 0, false);
@@ -607,8 +578,7 @@
     }
     function finishPause() {
       clearTimeout(countTimer);
-      if (paused) runStartedAt += performance.now() - pausedAt;   // paused time isn't run time
-      paused = counting = false;
+      paused = counting = false;   // (paused time isn't run time: the simulation only moves while flying)
       hud.countdown.className = "";
       hud.pauseBox.classList.remove("show");
       document.body.classList.remove("paused");
@@ -652,16 +622,8 @@
       shake = 0.35;
       player.visible = false;
       burst(player.position, [hullMat, trimMat], 28, 6);
-      const m = meters();
-      if (hooks.onEnd) hooks.onEnd({
-        meters: m,
-        durationMs: Math.round(deadAt - runStartedAt),
-        score: score(),
-        nearMisses,
-        stardust: pickups.stats().stardust,
-        powerups: pickups.stats().powerups, horns: pickups.stats().horns, livesUsed: pickups.stats().livesUsed,
-        bankLivesUsed: pickups.stats().bankUsed,
-      });
+      // The result is the simulation's; the seed and path let the server replay it (ranked runs)
+      if (hooks.onEnd) hooks.onEnd({ ...sim.result(), seed: sim.state.seed, bankLives: runBank, path: rec.bytes() });
     }
 
     // ---------- New high score: the rocket and its pilot fly off into the light on the celebration screen ----------
@@ -733,66 +695,6 @@
     }
 
 
-    // ---------- Obstacles ----------
-    function makeObstacle(rules) {
-      rules = rules || ZONE_RULES.outer;
-      let mesh, hitR, vx = 0, vy = 0, huge = false;
-      if (Math.random() < rules.rock) {
-        huge = Math.random() < rules.huge;
-        const s = huge ? rand(2.2, 2.8) : rand(0.9, 1.7);
-        mesh = new THREE.Mesh(rockGeos[Math.floor(Math.random() * rockGeos.length)], rockMat);
-        mesh.scale.setScalar(s);
-        hitR = s * 0.9;
-        if (rules.rockDrift && !huge) { vx = rand(-rules.rockDrift, rules.rockDrift); vy = rand(-rules.rockDrift, rules.rockDrift); }
-      } else {
-        const d = debris[debrisKinds[Math.floor(Math.random() * debrisKinds.length)]];
-        const s = rand(0.9, 1.4);
-        mesh = new THREE.Mesh(d.geo, d.mat);
-        mesh.scale.setScalar(s);
-        hitR = d.r * s;
-        vx = rand(-rules.drift, rules.drift); vy = rand(-rules.drift, rules.drift);   // debris drifts
-      }
-      mesh.rotation.set(rand(0, 6.3), rand(0, 6.3), rand(0, 6.3));
-      const spin = new THREE.Vector3(rand(-1, 1), rand(-1, 1), rand(-1, 1)).multiplyScalar(vx ? 2 : 0.5);
-      return { mesh, hitR, vx, vy, spin, huge, passed: false };
-    }
-
-    function spawnGroup(z) {
-      const speed = baseSpeed();
-      const spacing = nextSpacing;
-      // Move the guaranteed-safe point no further than the rocket can travel before the group arrives
-      const reach = (spacing / speed) * Math.min(STEER_SPEED, MAX_UP) * steerScale() * 0.7 + 1;
-      safe.x = clamp(safe.x + rand(-reach, reach), -BOUND_X + 0.8, BOUND_X - 0.8);
-      safe.y = clamp(safe.y + rand(-reach, reach), -BOUND_Y + 0.8, BOUND_Y - 0.8);
-
-      const m = meters();
-      let count = 1;
-      if (m > CLUSTER_START && Math.random() < Math.min(0.6, (m - CLUSTER_START) / 500)) count = 2;
-      if (m > TRIPLE_START && Math.random() < Math.min(0.4, (m - TRIPLE_START) / 800)) count = 3;
-
-      const arrive = -z / speed;
-      // Breather around zone boundaries: nothing to dodge while flying through a warp gate
-      if (nearBoundary(m + Math.floor(-z / G.unitsPerMeter))) { nextSpacing = currentSpacing(); return; }
-      // Use the zone the group will be in when it reaches the rocket
-      const rules = zoneRulesAt(root.SkimTraits.zoneAt(m + Math.floor(-z / G.unitsPerMeter)), G.zones);
-      for (let n = 0; n < count; n++) {
-        const o = makeObstacle(rules);
-        for (let t = 0; t < 8; t++) {
-          let x, y;
-          if (n === 0 && Math.random() < 0.35) { x = player.position.x + rand(-1, 1); y = player.position.y + HIT_OFFSET_Y + rand(-1, 1); }
-          else { x = rand(-BOUND_X - 1, BOUND_X + 1); y = rand(-BOUND_Y - 1, BOUND_Y + 1); }
-          const dx = x - safe.x, dy = y - (safe.y + HIT_OFFSET_Y), need = o.hitR + HIT_R + SAFE_MARGIN;
-          if (dx * dx + dy * dy < need * need) continue;
-          // (x, y) is where it will be on arrival; start it back along its drift
-          o.mesh.position.set(x - o.vx * arrive, y - o.vy * arrive, z + rand(-3, 3));
-          scene.add(o.mesh);
-          obstacles.push(o);
-          break;
-        }
-      }
-      nextSpacing = currentSpacing() * rand(0.85, 1.2) * (count > 1 ? 1.3 : 1);
-    }
-
     // ---------- Zones ----------
     let zoneKey = null, bannerTimer = 0;
     function zoneText(z) { return z.zone.name + (z.loop > 1 ? " · Loop " + z.loop : ""); }
@@ -823,12 +725,6 @@
         if (gate.position.z > 30) { scene.remove(gate); return false; }
         return true;
       });
-    }
-
-    function nearBoundary(arrivalM) {
-      const z = root.SkimTraits.zoneAt(arrivalM);
-      const b = BREATHER_M * speedScale();
-      return (z.number > 1 && z.intoZone < b) || z.endMeters - arrivalM < b;
     }
 
     function checkZone() {
@@ -883,6 +779,73 @@
     const clock = new THREE.Clock();
     const lookAt = new THREE.Vector3();
 
+    // Where the player is steering the rocket over one step (keyboard, mouse or touch), from where it is now
+    function steer(dt) {
+      const ss = steerScale();
+      const step = STEER_ACCEL * ss * dt;
+      let x = player.position.x, y = player.position.y;
+      if (steerMode === "keys") {
+        // Keyboard: move while a key is held, stay put when released
+        const tx = ((keys.ArrowRight || keys.KeyD ? 1 : 0) - (keys.ArrowLeft || keys.KeyA ? 1 : 0)) * STEER_SPEED * ss;
+        const ty = ((keys.ArrowUp || keys.KeyW ? 1 : 0) - (keys.ArrowDown || keys.KeyS ? 1 : 0)) * MAX_UP * ss;
+        vel.x += clamp(tx - vel.x, -step, step);
+        vel.y += clamp(ty - vel.y, -step, step);
+        x += vel.x * dt; y += vel.y * dt;
+      } else if (steerMode === "touch") {
+        // Touch: ease toward the finger's target (exponential, so no overshoot or wobble), capped at a top speed
+        const a = 1 - Math.exp(-TOUCH_SMOOTH * dt), cap = TOUCH_MAX * ss * dt;
+        const mx = clamp((pointerTarget.x - x) * a, -POINTER_SPEED_X * cap, POINTER_SPEED_X * cap);
+        const my = clamp((pointerTarget.y - y) * a, -POINTER_SPEED_Y * cap, POINTER_SPEED_Y * cap);
+        x += mx; y += my;
+        // Velocity is kept (smoothed) only for the banking tilt
+        vel.x += (mx / dt - vel.x) * Math.min(1, dt * 12);
+        vel.y += (my / dt - vel.y) * Math.min(1, dt * 12);
+      } else {
+        // Mouse: fly toward the pointer
+        const tx = clamp((pointerTarget.x - x) * POINTER_GAIN, -POINTER_SPEED_X * ss, POINTER_SPEED_X * ss);
+        const ty = clamp((pointerTarget.y - y) * POINTER_GAIN, -POINTER_SPEED_Y * ss, POINTER_SPEED_Y * ss);
+        const pstep = POINTER_ACCEL * ss * dt;
+        vel.x += clamp(tx - vel.x, -pstep, pstep);
+        vel.y += clamp(ty - vel.y, -pstep, pstep);
+        x += vel.x * dt; y += vel.y * dt;
+      }
+      if (Math.abs(x) > BOUND_X) { x = Math.sign(x) * BOUND_X; vel.x = 0; }
+      if (Math.abs(y) > BOUND_Y) { y = Math.sign(y) * BOUND_Y; vel.y = 0; }
+      return { x, y };
+    }
+    // The run advances in fixed steps of 1/60 s, however fast the screen draws: each step takes the steering, moves the
+    // rocket (within what it can really do), records it, and lets the simulation do the rest
+    function flySteps(dt) {
+      acc += dt;
+      while (acc >= DT && state === "playing") {
+        acc -= DT;
+        const want = steer(DT), q = sim.legal(want.x, want.y);
+        rec.push(q.qx, q.qy);
+        player.position.x = q.qx / Sim.Q; player.position.y = q.qy / Sim.Q;
+        handle(sim.step(q.qx, q.qy) || []);
+      }
+    }
+    // What happened in the simulation, shown and heard
+    function handle(events) {
+      for (const e of events) {
+        if (e.e === "spawn") obstacleMesh(e.ob);
+        else if (e.e === "obGone") dropMesh(e.ob.id);
+        else if (e.e === "smash") { smash(e.ob); shake = Math.max(shake, 0.12); }
+        else if (e.e === "near") {
+          sfx("nearMiss");
+          hud.near.textContent = "NEAR MISS +" + root.SkimTraits.NEAR_MISS_POINTS;
+          nearTimer = 0.6;
+          hud.near.style.opacity = 1;
+          shake = Math.max(shake, 0.08);
+        } else if (e.e === "dead") { die(); return; }
+        else {
+          if (e.e === "lifeUsed") shake = Math.max(shake, 0.35);
+          if (e.e === "power" && e.type === "nova") { flashTimer = 0.5; shake = Math.max(shake, 0.2); }
+          pickups.onEvent(e);
+        }
+      }
+    }
+
     function update(dt) {
       const now = performance.now();
       const playing = state === "playing";
@@ -890,16 +853,18 @@
       // Bigger flame while the rocket climbs (keyboard: holding rise; mouse/touch: moving up)
       const thrusting = playing && vel.y > 1;
 
-      const speed = state === "dead" ? 0 : (playing ? baseSpeed() * pickups.speedFactor() : G.baseSpeed * 0.3);
-      if (playing) runTime += dt;
-      pickups.update(dt, speed, runTime, root.SkimTraits.zoneAt(meters()).zone.id, playing);
-      const dashing = playing && pickups.dashing();
+      // The run itself moves in the simulation's fixed steps (see flySteps); everything else here is for show
+      if (playing) flySteps(dt);
+      const flying = state === "playing" && !!sim;
+      const speed = state === "dead" ? 0 : (flying ? sim.speed() : G.baseSpeed * 0.3);
+      pickups.update(dt, speed);
+      const dashing = flying && sim.dashing();
       document.body.classList.toggle("dashing", dashing);
-      document.body.classList.toggle("slowmo", playing && pickups.slowed());
+      document.body.classList.toggle("slowmo", flying && sim.slowed());
       if (flashTimer > 0) { flashTimer -= dt; hud.flash.style.opacity = Math.max(0, flashTimer / 0.5 * 0.8).toFixed(2); }
 
       scenery.update(dt, speed, G.rampSpeed);
-      if (playing) { updateGates(dt, speed); checkZone(); }
+      if (flying) { updateGates(dt, speed); checkZone(); }
       if (zoneFlashTimer > 0) { zoneFlashTimer -= dt; hud.zoneFlash.style.opacity = Math.max(0, zoneFlashTimer / 0.9 * 0.55).toFixed(2); }
       if (bannerTimer > 0) { bannerTimer -= dt; hud.zoneBanner.style.opacity = clamp(bannerTimer / 0.6, 0, 1).toFixed(2); }
 
@@ -919,7 +884,7 @@
       ramGlow.visible = dashing;
       if (dashing) ramGlow.material.opacity = 0.25 + Math.random() * 0.15;
       // Blink while protected after using a life
-      if (playing) player.visible = !pickups.reviving() || Math.floor(now / 90) % 2 === 0;
+      if (flying) player.visible = !sim.reviving() || Math.floor(now / 90) % 2 === 0;
       const flameLen = power * rand(0.85, 1.15);
       flame.scale.set(0.7 + power * 0.4, flameLen * 1.4, 0.7 + power * 0.4);
       flame.position.z = 1.42 + 0.35 * flameLen * 1.4;
@@ -935,7 +900,7 @@
       engineTimer -= dt;
       if (engineTimer <= 0 && root.SkimAudio) {
         engineTimer = 0.12;
-        root.SkimAudio.setEngine(playing, (baseSpeed() - G.baseSpeed) / (G.rampSpeed * 2), playing && pickups.dashing());
+        root.SkimAudio.setEngine(flying, (baseSpeed() - G.baseSpeed) / (G.rampSpeed * 2), dashing);
       }
       const halo = extras.getObjectByName("halo");
       if (halo) halo.position.y = 2.2 + Math.sin(now / 400) * 0.05;
@@ -954,103 +919,32 @@
         player.rotation.set(Math.sin(now / 900) * 0.05 + (showcase ? 0.12 : 0), showcase ? 0.35 + Math.sin(now / 1700) * 0.12 : 0, Math.sin(now / 700) * 0.08);
       }
 
-      if (playing) {
-        const ss = steerScale();
-        const step = STEER_ACCEL * ss * dt, move = { x: 0, y: 0 };
-        if (steerMode === "keys") {
-          // Keyboard: move while a key is held, stay put when released
-          const tx = ((keys.ArrowRight || keys.KeyD ? 1 : 0) - (keys.ArrowLeft || keys.KeyA ? 1 : 0)) * STEER_SPEED * ss;
-          const ty = ((keys.ArrowUp || keys.KeyW ? 1 : 0) - (keys.ArrowDown || keys.KeyS ? 1 : 0)) * MAX_UP * ss;
-          vel.x += clamp(tx - vel.x, -step, step);
-          vel.y += clamp(ty - vel.y, -step, step);
-        } else if (steerMode === "touch") {
-          // Touch: ease toward the finger's target (exponential, so no overshoot or wobble), capped at a top speed
-          const a = 1 - Math.exp(-TOUCH_SMOOTH * dt), cap = TOUCH_MAX * ss * dt;
-          const mx = clamp((pointerTarget.x - player.position.x) * a, -POINTER_SPEED_X * cap, POINTER_SPEED_X * cap);
-          const my = clamp((pointerTarget.y - player.position.y) * a, -POINTER_SPEED_Y * cap, POINTER_SPEED_Y * cap);
-          move.x = mx; move.y = my;
-          // Velocity is kept (smoothed) only for the banking tilt
-          vel.x += ((dt > 0 ? mx / dt : 0) - vel.x) * Math.min(1, dt * 12);
-          vel.y += ((dt > 0 ? my / dt : 0) - vel.y) * Math.min(1, dt * 12);
-        } else {
-          // Mouse: fly toward the pointer
-          const tx = clamp((pointerTarget.x - player.position.x) * POINTER_GAIN, -POINTER_SPEED_X * ss, POINTER_SPEED_X * ss);
-          const ty = clamp((pointerTarget.y - player.position.y) * POINTER_GAIN, -POINTER_SPEED_Y * ss, POINTER_SPEED_Y * ss);
-          const pstep = POINTER_ACCEL * ss * dt;
-          vel.x += clamp(tx - vel.x, -pstep, pstep);
-          vel.y += clamp(ty - vel.y, -pstep, pstep);
-        }
-        if (steerMode === "touch") { player.position.x += move.x; player.position.y += move.y; }
-        else { player.position.x += vel.x * dt; player.position.y += vel.y * dt; }
-        if (Math.abs(player.position.x) > BOUND_X) { player.position.x = Math.sign(player.position.x) * BOUND_X; vel.x = 0; }
-        if (Math.abs(player.position.y) > BOUND_Y) { player.position.y = Math.sign(player.position.y) * BOUND_Y; vel.y = 0; }
+      if (flying) {
         player.rotation.z = -vel.x * 0.04;            // bank into turns
         player.rotation.x = vel.y * 0.035;            // nose up while climbing
-
-        distance += speed * dt;
-        sinceSpawn += speed * dt;
-        if (sinceSpawn >= nextSpacing) { sinceSpawn = 0; spawnGroup(spawnZ()); }
       }
       // The rider sits fixed in the cockpit: it moves with the rocket (it's in the same group) and, being a
       // flat sprite that always faces the camera, is turned to the rocket's exact roll every frame so it
       // tilts with the hull instead of staying upright and swinging against it.
       riderMat.rotation = player.rotation.z;
-      if (playing || state === "ready") updateHud(speed);
+      if (flying || state === "ready") updateHud(speed);
 
       // Near-miss text fade
       if (nearTimer > 0) { nearTimer -= dt; hud.near.style.opacity = Math.max(0, nearTimer / 0.6).toFixed(2); }
 
-      // Move obstacles, collide, detect near misses, clean up
-      if (state !== "dead") {
-        const px = player.position.x, py = player.position.y + HIT_OFFSET_Y, pz = player.position.z;
-        for (const o of obstacles) {
-          const pos = o.mesh.position;
-          const prevZ = pos.z;
-          pos.z += speed * dt;
-          pos.x += o.vx * dt;
-          pos.y += o.vy * dt;
-          o.mesh.rotation.x += o.spin.x * dt;
-          o.mesh.rotation.y += o.spin.y * dt;
-          o.mesh.rotation.z += o.spin.z * dt;
-          // Radar: glowing outline that shows through the dark and fog
-          if (playing && pickups.radarOn()) {
-            if (!o.ghost) { o.ghost = new THREE.Mesh(o.mesh.geometry, radarMat); o.mesh.add(o.ghost); }
-            o.ghost.visible = true;
-          } else if (o.ghost) o.ghost.visible = false;
-          if (!playing || o.gone) continue;
-          // Swept along this frame's move: at high speed (or a slow frame) an obstacle can jump from in front
-          // of the rocket to behind it in one step, so use its closest approach, not just where it ended up.
-          const zc = prevZ <= pz && pos.z >= pz ? pz : (Math.abs(pz - pos.z) < Math.abs(pz - prevZ) ? pos.z : prevZ);
-          const dx = px - pos.x, dy = py - pos.y, dz = pz - zc;
-          const r = HIT_R + o.hitR;
-          if (dx * dx + dy * dy + dz * dz < r * r) {
-            if (pickups.dashing() || pickups.reviving()) { smash(o); shake = Math.max(shake, 0.12); continue; }
-            if (pickups.tryUseLife()) {
-              // Extra life: clear what's around the rocket and keep going
-              obstacles.forEach(q => { if (q.mesh.position.z > -45) smash(q); });
-              shake = Math.max(shake, 0.35);
-              continue;
-            }
-            die(); break;
-          }
-          if (!o.passed && prevZ < pz && pos.z >= pz) {
-            o.passed = true;
-            const near = r + NEAR_MISS_MARGIN;
-            if (dx * dx + dy * dy < near * near) {
-              nearMisses++;
-              sfx("nearMiss");
-              hud.near.textContent = "NEAR MISS +" + root.SkimTraits.NEAR_MISS_POINTS;
-              nearTimer = 0.6;
-              hud.near.style.opacity = 1;
-              shake = Math.max(shake, 0.08);
-            }
-          }
+      // Obstacles: drawn where the simulation has them, spinning for show; Radar outlines show through the dark and fog
+      if (sim && state !== "dead") {
+        const radar = flying && sim.radarOn();
+        for (const ob of sim.state.obstacles) {
+          const m = obMeshes.get(ob.id);
+          if (!m) continue;
+          m.position.set(ob.x, ob.y, ob.z);
+          m.rotation.x += m.userData.spin.x * dt; m.rotation.y += m.userData.spin.y * dt; m.rotation.z += m.userData.spin.z * dt;
+          if (radar) {
+            if (!m.userData.ghost) { m.userData.ghost = new THREE.Mesh(m.geometry, radarMat); m.add(m.userData.ghost); }
+            m.userData.ghost.visible = true;
+          } else if (m.userData.ghost) m.userData.ghost.visible = false;
         }
-        obstacles = obstacles.filter(o => {
-          if (o.gone) return false;
-          if (o.mesh.position.z > DESPAWN_Z) { scene.remove(o.mesh); return false; }
-          return true;
-        });
       }
 
       // Camera follows from behind and above; closer and lower on the home screen to show off the rider
@@ -1070,8 +964,8 @@
       camera.lookAt(lookAt);
       const restY = home ? 1.9 : 2.7, restLook = home ? 0.4 : 0;
       scenery.followView(camera, -Math.atan2(restY - restLook, camera.position.z + 10));
-      const speedRatio = playing ? Math.min(1.6, (baseSpeed() - G.baseSpeed) / (G.rampSpeed - G.baseSpeed)) : 0;
-      const fov = 70 + speedRatio * 12 + (dashing ? 10 : 0) - (playing && pickups.slowed() ? 4 : 0);
+      const speedRatio = flying ? Math.min(1.6, (baseSpeed() - G.baseSpeed) / (G.rampSpeed - G.baseSpeed)) : 0;
+      const fov = 70 + speedRatio * 12 + (dashing ? 10 : 0) - (flying && sim.slowed() ? 4 : 0);
       if (Math.abs(camera.fov - fov) > 0.01) { camera.fov += (fov - camera.fov) * Math.min(1, dt * 4); camera.updateProjectionMatrix(); }
     }
 
@@ -1129,18 +1023,16 @@
       get state() { return state; },
       // The run so far (for live quest progress), or null when not flying
       live() {
-        if (state !== "playing") return null;
-        const p = pickups.stats();
-        return { meters: meters(), score: score(), durationMs: (paused ? pausedAt : performance.now()) - runStartedAt, nearMisses, stardust: p.stardust, powerups: p.powerups, horns: p.horns, livesUsed: p.livesUsed };
+        if (state !== "playing" || !sim) return null;
+        const r = sim.result();
+        return { meters: r.meters, score: r.score, durationMs: r.durationMs, nearMisses: r.nearMisses, stardust: r.stardust, powerups: r.powerups, horns: r.horns, livesUsed: r.livesUsed };
       },
       pause, resume, endRun, celebrate, stopCelebrate,
       get paused() { return paused; },
       // Test hooks, used by the automated browser tests only
-      _debug: { camera, rider, look: () => look, trailLive: () => Array.from(trailLife).filter(l => l > 0).length, extras, gates: () => gates, obstacles: () => obstacles, player, pickups, runTime: () => runTime,
-        speed: () => (state === "playing" ? baseSpeed() * pickups.speedFactor() : 0), newBestShown: () => newBestShown,
-        setMeters(m) { distance = m * G.unitsPerMeter; }, spawnAt(x, y, z, huge) {
-        const o = makeObstacle(); o.vx = o.vy = 0; o.huge = !!huge; o.mesh.position.set(x, y, z); scene.add(o.mesh); obstacles.push(o); return o;
-      } },
+      _debug: { camera, rider, look: () => look, trailLive: () => Array.from(trailLife).filter(l => l > 0).length, extras, gates: () => gates, player, pickups,
+        sim: () => sim, path: () => (rec ? Array.from(rec.bytes()) : null), runTime: () => (sim ? sim.state.t : 0), speed: () => (state === "playing" && sim ? sim.speed() : 0), newBestShown: () => newBestShown,
+        setMeters(m) { if (sim) sim.state.distance = m * G.unitsPerMeter; } },
     };
   }
 

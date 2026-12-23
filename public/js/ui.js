@@ -584,9 +584,12 @@
     } catch (e) { S.buying = false; goStatus([e.message, "warn"]); }
   }
   // A Prize run takes off only once the server has checked its payment (a tap retries the check)
+  // A ranked run (Cruise or Cup) takes off once the server has sent its seed: tapping before that queues the take-off
   function canStart() {
-    if (S.runMode !== "prize" || S.cupPractice || S.runId) return true;
-    if (!S.sessionPending && S.prizePay) requestSession();
+    if (S.runId) return true;
+    if (S.sessionPending) { S.autoStart = true; return false; }
+    if (S.runMode !== "prize" || S.cupPractice) return true;
+    if (S.prizePay) requestSession();
     return false;
   }
 
@@ -730,7 +733,11 @@
     try {
       const r = await call;
       if (req !== S.sessionReq) return;
-      if (S.startedReq !== req) S.runId = r.runId;   // (already flying: that run takes this session, see onStart)
+      if (S.startedReq !== req) {
+        S.runId = r.runId;
+        // The replay referee: this run's world comes from the server's seed, with the streak lives the server counts
+        if (r.seed && game.state === "ready") { S.bankLives = r.bankLives || 0; game.configure({ seed: r.seed, bankLives: S.bankLives }); }
+      }
       S.runStatus = { text: prize ? "Entered. This run counts for this week's Cup as " + S.name : "This run counts for the Ranks as " + S.name, kind: "good" };
     } catch (e) {
       if (req !== S.sessionReq) return;
@@ -807,9 +814,9 @@
     runSession()
       .then(runId => {
         if (!runId) throw new Error("this run was not registered with the Ranks");
-        return apiCall("/run/finish", { runId, meters: result.meters, durationMs: result.durationMs,
-          stardust: result.stardust || 0, powerups: result.powerups || 0, horns: result.horns || 0, nearMisses: result.nearMisses || 0,
-          livesUsed: result.livesUsed || 0, bankLivesUsed: result.bankLivesUsed || 0 }, S.token);
+        // The rocket's recorded path goes with the result: the server replays it and keeps its own numbers
+        return packPath(result.path).then(p => apiCall("/run/finish", { runId, path: p.data, z: p.z, meters: result.meters, durationMs: result.durationMs,
+          nearMisses: result.nearMisses || 0 }, S.token));
       })
       .then(r => {
         if (r.mode === "prize") {
@@ -974,8 +981,19 @@
     }
   }
 
+  // The path as base64, gzip'd where the browser can (a minute of flying is about 7 KB before compression)
+  async function packPath(bytes) {
+    const b64 = u8 => { let s = ""; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
+    try {
+      if (typeof CompressionStream === "function") {
+        const z = new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer());
+        return { data: b64(z), z: 1 };
+      }
+    } catch (e) { /* send it plain */ }
+    return { data: b64(bytes), z: 0 };
+  }
   function autoStartIfWaiting() {
-    if (S.autoStart && game.state === "ready" && (S.runMode !== "prize" || S.cupPractice || S.runId)) { S.autoStart = false; game.start(); }
+    if (S.autoStart && game.state === "ready" && !S.sessionPending && (S.runMode !== "prize" || S.cupPractice || S.runId)) { S.autoStart = false; game.start(); }
   }
 
 

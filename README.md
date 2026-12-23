@@ -15,7 +15,7 @@ quests and 26 badges on-chain.
 | **Package / Arcade object** | _set after publishing (see "Deploy the contract")_ |
 
 > **Short description:** Space Surf is an arcade space-dodge game whose leaderboard lives in a Sui Move contract. A
-> server referee checks each run is physically possible, stores the full run record on Walrus and signs a ticket
+> server referee replays every ranked run from its seed and the rocket's recorded path, stores the full run record on Walrus and signs a ticket
 > holding the Walrus blob id; the player's own wallet submits it; the contract verifies the signature, Arcade, sender
 > and replay itself, then updates the on-chain Ranks, quests and badges.
 
@@ -60,8 +60,8 @@ has **No wallet? Play as guest** under PLAY and a **Tour** button at the bottom.
 | **Sui wallets** (Wallet Standard) | Sign-in with `signPersonalMessage` (free, nothing on-chain) and saving with `signAndExecuteTransaction`; plain keys and zkLogin accounts both work |
 
 ### 1. The contract referees the leaderboard itself
-A browser can be tampered with, so a score is never just believed. The server checks the run was possible (distance
-against real elapsed time, near-miss limits) and signs a **ticket** (BCS-encoded) with its ed25519 referee key. The
+A browser can be tampered with, so a score is never just believed. The server **replays the run** (see "The replay
+referee" below), takes its distance and near misses from that replay, and signs a **ticket** (BCS-encoded) with its ed25519 referee key. The
 player's own wallet submits it, and `submit_run` aborts unless:
 
 | The contract checks | So it stops |
@@ -72,9 +72,25 @@ player's own wallet submits it, and `submit_run` aborts unless:
 | the run id was never seen | submitting a run twice |
 | near misses ≤ metres/5 + 3, zone, lives, day ranges | impossible numbers |
 
-Limit worth knowing: the referee checks that a run is *possible* for its length of time, not that it was actually
-played. Someone calling the API directly could claim the best possible run for the time they waited. Re-simulating
-runs from a seed and input log on the server would close this (see Roadmap).
+### The replay referee (Cruise and Cup)
+Every ranked run, in Cruise and in the Cup, is flown a second time on the server before it counts:
+
+1. **One set of rules.** All of the gameplay (obstacles, the safe path, pickups and power-ups, lives, distance, near
+   misses, crashes) lives in `public/js/sim.js`, a deterministic simulation that the browser and the server both run.
+   It advances in fixed steps of 1/60 s and uses only maths that gives identical results in every browser and in Node
+   (no `sin`, `exp` or `hypot`), so a replay lands on exactly the run that was played.
+2. **A seed from the server.** `POST /api/run/start` gives the run a random seed (and, for Cruise, the streak lives the
+   account has banked), sealed inside the signed run id. Every obstacle and pickup in that run comes from the seed.
+3. **The rocket's path.** The game records where the rocket is after every step (2 bytes a step, about 7 KB a minute
+   before gzip) and sends it with `POST /api/run/finish`.
+4. **The replay.** The server rebuilds the world from the seed and flies the path through it. A run is refused if the
+   rocket ever moves faster than it can fly, if the path keeps going after the replay has crashed (the path doesn't fit
+   this world: invented, or from another run), or if it lasts longer than the time since the run started. The distance,
+   near misses, Stardust, power-ups and lives on the Ranks, the Cup board and the ticket are the replay's, never the
+   game's own numbers.
+
+What a replay can't tell apart: a very good player from a bot steering the real game in real time. It does stop
+invented scores, edited results, sped-up runs and runs replayed from elsewhere.
 
 ### 2. Every run's full record on Walrus
 Saving is two steps so the game-over card never waits: `POST /api/run/finish` validates and ranks the run, then
@@ -141,7 +157,7 @@ flowchart LR
 |---|---|
 | The contract | `move/sources/arcade.move` (runs, tickets, Ranks, badges, admin), `move/sources/badges.move` (generated) |
 | Contract tests | `move/tests/arcade_tests.move` (a full session, plus forged, replayed, wrong-Arcade and stolen tickets refused), `move/tests/fixtures.move` (tickets signed by the real server code, generated) |
-| Game, quests, UI | `public/js/` (`game.js`, `quests.js`, `ui.js`) |
+| Game, quests, UI | `public/js/` (`sim.js`: the gameplay rules, shared with the replay referee; `game.js`: drawing and steering; `quests.js`, `ui.js`) |
 | Sui wallets (connect, sign, transactions, reads) | `public/js/wallet.js`, with `public/vendor/sui.js` built from the official SDK (`src/sui-browser.mjs`) |
 | Referee API, tickets, Walrus | `server/core.mjs`, `server/ticket.mjs` (BCS ticket), `server/sui.mjs` (sign-in check), `server/walrus.mjs`, `server/board.mjs` (reads the Ranks from Sui) |
 | Storage | `server/store.mjs` (Upstash Redis with compare-and-swap) |
@@ -162,7 +178,6 @@ proof (scores, quests, badges, ranks) is on Sui, and every saved run's details a
   free Cup practice run, on desktop and a phone. `node test/judge-video.mjs` records a 30-second video of it (kept out of the repo).
 
 ## Roadmap
-- Server-side replay of runs (seeded world + input log) so the referee signs only runs that were really flown.
 - Platinum badges as Sui objects (NFT trophies) in the pilot's wallet.
 - A small SDK so other games can reuse the referee + ticket + Walrus pattern.
 
