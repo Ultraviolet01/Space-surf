@@ -114,6 +114,25 @@ and per day (`DEMO_RUNS_PER_IP`, default 30; `DEMO_RUNS_PER_DAY`, default 300).
 Anyone can check a run without trusting the server: `node scripts/verify-run.mjs <blob id>` downloads the record,
 checks the signature and the path's hash, and replays the run through the game's own rules.
 
+**Evidence: a real run on the live site.** A guest run with no wallet (Lofi, 335 m, 6 near misses, 635 points),
+flown on https://space-surf.vercel.app on 23 December 2026:
+
+| | |
+|---|---|
+| Recorded on Sui (testnet) | [transaction `6SaKBU94…TNEJ`](https://suiscan.xyz/testnet/tx/6SaKBU94FfBm7sXhskdSW1boA8GoZgzwgyWEAXx1TNEJ): a `RunRecorded` event in the [RunLog](https://suiscan.xyz/testnet/object/0x857fc9a43663b515c0adeb75f6eea7f9ca27103289aead927ecb343dbe5333fa) |
+| Replay file on Walrus (testnet) | [blob `dtNanXrz…VGVU`](https://aggregator.walrus-testnet.walrus.space/v1/blobs/dtNanXrzYaHZEpm62eCFtoL2eNyz-qCAsn-mG9aVGVU): the signed record, with the seed and the rocket's full path |
+
+Check it yourself:
+```sh
+$ node scripts/verify-run.mjs dtNanXrzYaHZEpm62eCFtoL2eNyz-qCAsn-mG9aVGVU
+signed by the referee 210fbbde05a68a60…: yes
+path matches its hash: yes
+replay: 335 m, 6 near misses, 15.8 s
+record: 335 m, 6 near misses (Guest, demo run)
+VERIFIED: the replay gives exactly the recorded run
+```
+(Walrus testnet keeps the file for 50 epochs, about 50 days, and testnet itself is reset from time to time.)
+
 If Sui or Walrus is down, runs wait in the queue and are retried on the next run, when a game-over card asks
 (`GET /api/run/onchain`), and by a daily Vercel Cron (`/api/runlog/flush`). A run whose record can't be stored on
 Walrus is still recorded on Sui, with an empty blob id.
