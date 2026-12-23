@@ -12,7 +12,8 @@ quests and 26 badges on-chain.
 | **Play** | https://space-surf.vercel.app |
 | **Code** | https://github.com/Ultraviolet01/space-surf |
 | **Network** | Sui testnet + Walrus testnet (free to play and to store; mainnet is one setting away, see below) |
-| **Package / Arcade object** | _set after publishing (see "Deploy the contract")_ |
+| **Package / Arcade object** | `0x4630841d68a3e999abb75d76b4377d71931f9e51745f2a9f7e81607d6cba7bc5` / `0x63e151cfd98d69a017fec1e8aba90872eceb10c00c834bc7f5ed4aadd1169b72` |
+| **Run log (every ranked and demo run)** | package `0x635c614ecc78b668758bb88e40f7a44d296f04f1504ece6b4d5091b48b367d92`, RunLog object [`0x857fc9a4…5333fa`](https://suiscan.xyz/testnet/object/0x857fc9a43663b515c0adeb75f6eea7f9ca27103289aead927ecb343dbe5333fa), recorded by `0x7298a86b…1df405` |
 
 > **Short description:** Space Surf is an arcade space-dodge game whose leaderboard lives in a Sui Move contract. A
 > server referee replays every ranked run from its seed and the rocket's recorded path, stores the full run record on Walrus and signs a ticket

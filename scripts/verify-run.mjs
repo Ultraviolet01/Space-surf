@@ -21,6 +21,6 @@ const rp = Sim.replay(record.seed, record.bankLives || 0, new Uint8Array(raw));
 const same = rp.ok && rp.meters === record.meters && rp.nearMisses === record.nearMisses;
 console.log("path matches its hash:", hashOk ? "yes" : "NO");
 console.log(`replay: ${rp.ok ? rp.meters + " m, " + rp.nearMisses + " near misses, " + (rp.durationMs / 1000).toFixed(1) + " s" : rp.reason}`);
-console.log(`record: ${record.meters} m, ${record.nearMisses} near misses (${record.name}, ${record.mode === "prize" ? "Cup" : "Cruise"})`);
+console.log(`record: ${record.meters} m, ${record.nearMisses} near misses (${record.name}, ${record.mode === "prize" ? "Cup" : record.mode === "demo" ? "demo run" : "Cruise"})`);
 console.log(signed && hashOk && same ? "VERIFIED: the replay gives exactly the recorded run" : "DOES NOT MATCH");
 process.exit(signed && hashOk && same ? 0 : 1);

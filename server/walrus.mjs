@@ -14,11 +14,11 @@ export function walrus({ publisher, aggregator, epochs = 5, token = "", fetchImp
   const agg = (aggregator || "").replace(/\/+$/, "");
   return {
     enabled: !!pub,
-    // opts.epochs overrides how long this blob is kept (e.g. longer for leaderboard snapshots)
+    // opts.epochs overrides how long this blob is kept (e.g. longer for leaderboard snapshots); opts.timeoutMs how long to wait
     async store(bytes, opts = {}) {
       if (!pub) throw new Error("Walrus publisher is not configured");
       const ctl = new AbortController();
-      const timer = setTimeout(() => ctl.abort(), timeoutMs);
+      const timer = setTimeout(() => ctl.abort(), opts.timeoutMs || timeoutMs);
       try {
         const res = await fetchImpl(pub + "/v1/blobs?epochs=" + Math.max(1, (opts.epochs || epochs) | 0), {
           method: "PUT", body: bytes, signal: ctl.signal,

@@ -370,7 +370,7 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
       pathFormat: fields.path ? "gzip, then 2 signed bytes per 1/60 s step: the rocket's move along x and y in hundredths (replay with public/js/sim.js)" : undefined,
       referee: referee.publicHex };
     const sig = crypto.sign(null, Buffer.from(JSON.stringify(doc)), referee.privateKey).toString("hex");
-    try { return await store_.store(Buffer.from(JSON.stringify({ record: doc, sig })), { epochs: RUN_EPOCHS }); }
+    try { return await store_.store(Buffer.from(JSON.stringify({ record: doc, sig })), { epochs: RUN_EPOCHS, timeoutMs: 60_000 }); }
     catch (e) { console.error("walrus", e.message); return ""; }   // the run still counts and records, just without a blob
   }
   // The run's Walrus record, stored once (the id is kept with the run). extra: the Arcade save's quest fields, if any
