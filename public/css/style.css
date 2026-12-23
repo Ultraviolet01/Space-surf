@@ -992,6 +992,12 @@ body.game-over #dist, body.game-over #distM, body.game-over #score { visibility:
 .hw i { font-style: normal; font-size: 28px; opacity: .5; }
 .hw-b { width: 92px; height: 92px; border-radius: 18px; border: 1px solid var(--line); background: rgba(255,255,255,0.05); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font: 26px 'Bungee', Impact, sans-serif; text-align: center; }
 .hw-b span { font: 12px system-ui, sans-serif; opacity: .8; padding: 0 4px; }
+/* The run log's four steps, smaller so they fit a phone */
+.hw-sm { gap: 4px; }
+.hw-sm i { font-size: 20px; }
+.hw-sm .hw-b { width: 76px; height: 76px; border-radius: 14px; font-size: 20px; }
+.hw-sm .hw-b span { font-size: 11px; line-height: 1.15; }
+.how-points a { color: var(--ok); font-weight: 700; text-decoration: none; }
 .hw-face { width: 56px; height: 56px; object-fit: contain; }
 
 /* Sui wallet + on-chain links */

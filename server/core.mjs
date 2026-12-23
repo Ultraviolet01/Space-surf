@@ -166,7 +166,7 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
     const id = needPilot(req);
     if (!(await store.read(pilotKey(id))).value?.name) throw new HttpError(403, "Pick a pilot name first");
     const { pilot, mode, payment } = await body(req);
-    let p = "rocket";
+    let p = "rocket", yeti = null;
     const y = typeof pilot === "string" && pilot.match(YETI_RE);
     // The Ranks and the Cup are for Mystic Yeti holders: a ranked run (Cruise or Cup) is flown by one of the wallet's
     // own Yetis (checked below, before any payment, so nobody is turned away after paying). Anyone can fly Cruise with
@@ -176,7 +176,8 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
     if (y) {
       // Checked fresh at every take-off, so a Yeti that was sold can't be flown by its old holder
       const h = await holdingsOf(id, { fresh: true });
-      if (!h.yetis.some((x) => x.number === Number(y[1]))) throw new HttpError(403, "Only the holder of Mystic Yeti #" + y[1] + " can fly it");
+      yeti = h.yetis.find((x) => x.number === Number(y[1]));
+      if (!yeti) throw new HttpError(403, "Only the holder of Mystic Yeti #" + y[1] + " can fly it");
       p = pilot;
       await mutate(store, pilotKey(id), (v) => ({ ...v, lofi: h.tier }), { best: 0 });
     }
@@ -190,7 +191,7 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
     const seed = crypto.randomBytes(16).toString("hex");
     const bank = prize ? 0 : Math.max(0, Math.floor(((await store.read(questKey(id))).value || {}).lives || 0));
     // The run id is a signed ticket (who, which pilot, when, which mode, the seed), so any server instance can check it later
-    const runId = sign({ k: "run", id, p, t0: now(), exp: now() + RUN_TTL, sd: seed, bk: bank, ...(prize ? { m: "prize", w: prize.week, pay: prize.digest } : {}) });
+    const runId = sign({ k: "run", id, p, yo: yeti && yeti.id ? String(yeti.id) : undefined, t0: now(), exp: now() + RUN_TTL, sd: seed, bk: bank, ...(prize ? { m: "prize", w: prize.week, pay: prize.digest } : {}) });
     if (prize && !(await store.create("pay/" + prize.digest, { id, week: prize.week, runId, at: now() }))) {
       // claimed at the same moment by another request: that one's run is the run for this payment
       const a = await prizeRunFor(id, prize.digest);
@@ -245,9 +246,18 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
     if (rp.extraSteps > 1) return { reason: "The replay crashed before the run ended (step " + rp.steps + "): the run doesn't match its world" };
     return { rp, path };
   }
-  const fullRecord = (runHex, { player, mode, week, name, ship, points, rp, path, bk }) => {
+  // The pilot as the records show it: "Mystic Yeti #3437" for a holder's own Yeti (with the NFT's Sui object id), a test
+  // flight's Yeti as such, else Lofi (the built-in Yeti)
+  const yetiOf = (p, objectId, demo) => {
+    const m = /^yeti(\d+)$/.exec(p || "");
+    if (!m) return { ship: "Lofi", yeti: null };
+    const yeti = { collection: "Mystic Yetis", number: Number(m[1]), objectId: objectId || null };
+    return { ship: (demo && !objectId ? "Mystic Yeti #" + m[1] + " (test flight)" : "Mystic Yeti #" + m[1]), yeti };
+  };
+  const fullRecord = (runHex, { player, mode, week, name, ship, yo, points, rp, path, bk }) => {
     const gz = zlib.gzipSync(path).toString("base64");
-    return { runId: runHex, player, mode, week, name, ship, meters: rp.meters, nearMisses: rp.nearMisses, points, durationMs: rp.durationMs, steps: rp.steps,
+    const who = yetiOf(ship, yo, mode === "demo");
+    return { runId: runHex, player, mode, week, name, ship: who.ship, pilot: ship, yeti: who.yeti, meters: rp.meters, nearMisses: rp.nearMisses, points, durationMs: rp.durationMs, steps: rp.steps,
       stardust: rp.stardust, powerups: rp.powerups, horns: rp.horns, livesUsed: rp.livesUsed, bankLives: bk || 0, bankLivesUsed: rp.bankLivesUsed, seed: rp.seed,
       pathHash: crypto.createHash("sha256").update(path).digest("hex"), path: gz.length <= 900_000 ? gz : null, finishedMs: now() };
   };
@@ -312,7 +322,7 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
     const name = (await store.read(pilotKey(id))).value?.name || "Pilot";
     rp.seed = r.sd;
     const onchain = await keepRun(fullRecord(runHex, { player: id, mode: r.m === "prize" ? "prize" : "free", week: r.m === "prize" ? r.w : Quests.weekNumber(now()),
-      name, ship: r.p, points, rp, path, bk: r.bk }));
+      name, ship: r.p, yo: r.yo, points, rp, path, bk: r.bk }));
     if (r.m === "prize") return { ...(await finishPrizeRun(id, r, runKey, run, points)), onchain };
     let earned = null;
     const qrec = await mutate(store, questKey(id), (v) => {

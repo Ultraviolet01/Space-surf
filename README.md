@@ -98,8 +98,10 @@ Every ranked run, Cruise and Cup, is recorded on Sui by the server, with no wall
 
 1. Once the replay referee accepts a run, the server queues it, and the game-over card shows **Recording on Sui**.
 2. In the background (after the response, so the card never waits) the server stores the run's **full record on
-   Walrus**: the result, the pilot, **the seed and the rocket's whole path**, all signed by the referee.
-3. It then sends a signed record of the run (player, mode, week, distance, near misses, points, time, seed, a SHA-256
+   Walrus**: the result, the pilot and the Yeti flown (its number and the NFT's Sui object id), **the seed and the
+   rocket's whole path**, all signed by the referee.
+3. It then sends a signed record of the run (player, the Yeti flown, e.g. `Mystic Yeti #3437`, mode, week, distance,
+   near misses, points, time, seed, a SHA-256
    of the path and the Walrus blob id) to the **run log contract** (`move-log/`, `run_log::record`), up to 10 runs per
    transaction. The contract checks the referee's ed25519 signature and that each run is recorded only once, keeps
    counts, and emits a `RunRecorded` event per run. Gas is paid by the referee's own Sui address (the same key).

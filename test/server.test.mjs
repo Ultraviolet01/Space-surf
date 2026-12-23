@@ -445,13 +445,15 @@ test("run log: every ranked run, Cruise and Cup, is stored on Walrus with its se
   const rec = RecordBcs.parse(Buffer.from(sent[0][0].record, "hex"));
   assert.equal(Buffer.from(rec.prefix).toString(), "spacesurf:log:v1");
   assert.equal(rec.log, LOG); assert.equal(rec.player, p.address); assert.equal(rec.mode, 0);
-  assert.equal(rec.meters, String(f.meters)); assert.equal(rec.points, String(f.points)); assert.equal(rec.ship, "yeti1"); assert.equal(rec.name, "Logger");
+  assert.equal(rec.meters, String(f.meters)); assert.equal(rec.points, String(f.points)); assert.equal(rec.ship, "Mystic Yeti #1"); assert.equal(rec.name, "Logger");   // the Yeti flown, by its NFT number
   assert.equal(Buffer.from(rec.seed).toString("hex"), s.seed);
   const pub = crypto.createPublicKey({ key: Buffer.concat([Buffer.from("302a300506032b6570032100", "hex"), Buffer.from(refereeFromSeed(seed).publicHex, "hex")]), format: "der", type: "spki" });
   assert.ok(crypto.verify(null, Buffer.from(sent[0][0].record, "hex"), pub, Buffer.from(sent[0][0].sig, "hex")));
   assert.equal(rec.blob_id, "blob_1");
   const blob = stored.get("blob_1");
   assert.ok(crypto.verify(null, Buffer.from(JSON.stringify(blob.record)), pub, Buffer.from(blob.sig, "hex")));
+  assert.deepEqual(blob.record.yeti, { collection: "Mystic Yetis", number: 1, objectId: "0x1" });   // and its Sui object id
+  assert.equal(blob.record.ship, "Mystic Yeti #1");
   // anyone can replay the stored run and get the same result
   const raw = zlib.gunzipSync(Buffer.from(blob.record.path, "base64"));
   assert.equal(crypto.createHash("sha256").update(raw).digest("hex"), Buffer.from(rec.path_hash).toString("hex"));
@@ -492,7 +494,7 @@ test("demo runs: a guest with no wallet (a judge, the tour) flies a replayed run
   assert.equal(f.status, "validated"); assert.equal(f.mode, "demo"); assert.equal(f.onchain.state, "queued");
   while (pending.length) await pending.shift();
   const rec = RecordBcs.parse(Buffer.from(sent[0].record, "hex"));
-  assert.equal(rec.mode, 2); assert.equal(rec.name, "Guest"); assert.equal(rec.player, "0x" + "0".repeat(64)); assert.equal(rec.meters, String(f.meters));
+  assert.equal(rec.mode, 2); assert.equal(rec.name, "Guest"); assert.equal(rec.ship, "Lofi"); assert.equal(rec.player, "0x" + "0".repeat(64)); assert.equal(rec.meters, String(f.meters));
   assert.equal((await call("GET", "/api/run/onchain?run=" + f.onchain.run)).body.state, "recorded");
   assert.equal((await call("POST", "/api/run/finish", { runId: d.runId, meters: 150 })).status, 409);   // once
   assert.equal((await call("GET", "/api/leaderboard")).body.entries.length, 0);   // not ranked

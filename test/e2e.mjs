@@ -188,7 +188,9 @@ await page.click("#questBtn").catch(() => {}); await page.waitForSelector("#ques
 const qtext = await page.locator("#questPanel").innerText();
 ok(/streak/i.test(qtext) && /DAILY/i.test(qtext) && /WEEKLY/i.test(qtext), "quests screen has dailies, weekly and the streak");
 await page.click("#questBack"); await page.click("#howBtn");
-for (let i = 0; i < 7; i++) { await page.waitForTimeout(400); await shot("11-how-" + (i + 1)); if (i < 6) await page.click("#howNext"); }
+for (let i = 0; i < 8; i++) { await page.waitForTimeout(400); await shot("11-how-" + (i + 1)); if (i < 7) await page.click("#howNext"); }
+ok(/THE RUN LOG/.test(await page.locator("#howPanel").innerText()) && /replay/i.test(await page.locator("#howPanel").innerText())
+  && /\/object\/0x/.test((await page.locator("#howRunLog").getAttribute("href")) || ""), "How to play explains the run log, with a link to it on Sui");
 ok(/ON SUI/i.test(await page.locator("#howPanel").innerText()) && /Walrus/.test(await page.locator("#howPanel").innerText()) && /Save on-chain/.test(await page.locator("#howPanel").innerText()), "How to play explains Sui, Walrus and saving on-chain");
 ok(!/\badena\b|gno\.land|\bgnot?\b|realm/i.test(await page.content()), "no Adena or Gno left in the page");
 ok(!(await page.locator("#howPanel").innerText()).match(/laser|Monad/i), "How to play has no laser / Monad wording");

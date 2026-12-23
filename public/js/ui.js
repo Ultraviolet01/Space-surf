@@ -229,7 +229,7 @@
 
   // ---------- How to play: five swipeable pages ----------
   let howPage = 0, howBuilt = false;
-  const HOW_PAGES = 7;
+  const HOW_PAGES = 8;
   function openHow() {
     if (!howBuilt) { buildHow(); howBuilt = true; }
     goHow(0, true);
@@ -310,6 +310,9 @@
       '<div class="road">' + [4, 5, 6].map(d => '<div class="rd' + (d === 4 ? " lit" : "") + (d === 5 ? " today" : "") + (d === 6 ? " reward" : "") + '">' +
         (d === 6 ? '<div class="rd-gift">' + G(HEART) + "<b>+" + Q.streakLives(6) + "</b></div>" : G(Q.GLYPH_PATHS.flame)) + '<span class="rd-d">' + (d === 5 ? "TODAY" : "DAY " + d) + "</span></div>").join("") + "</div>";
     // Page 7: Sui in three pictures: connect, play, save on-chain
+    $("howLog").innerHTML = '<div class="hw hw-sm"><div class="hw-b">1<span>You fly</span></div><i>›</i><div class="hw-b">2<span>Server replays</span></div><i>›</i><div class="hw-b">3<span>Replay on Walrus</span></div><i>›</i><div class="hw-b">4<span>Recorded on Sui</span></div></div>';
+    // The live run log on the explorer, once the server says it's on
+    getConf().then(c => { if (c && c.runLog) { const a = $("howRunLog"); a.href = (c.explorer || "https://suiscan.xyz/testnet") + "/object/" + c.runLog.object; a.style.display = ""; } }).catch(() => null);
     $("howChain").innerHTML = '<div class="hw"><div class="hw-b">1<span>Connect wallet</span></div><i>›</i><div class="hw-b">2<span>Fly a run</span></div><i>›</i><div class="hw-b">3<span>Save on-chain</span></div></div>';
     // Dots, buttons, keys and swipe
     $("howDots").innerHTML = Array.from({ length: HOW_PAGES }, (_, k) => '<button class="how-dot" role="tab" aria-label="Page ' + (k + 1) + '"></button>').join("");

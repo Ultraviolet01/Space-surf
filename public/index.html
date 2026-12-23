@@ -11,25 +11,25 @@
 <meta property="og:image" content="logo-512.png">
 <!-- Start downloading three.js and every game script at once (they still run in order, below) -->
 <link rel="preconnect" href="https://cdnjs.cloudflare.com">
-<link rel="preload" as="script" href="vendor/three.min.js?v=20261223q">
-<link rel="preload" as="script" href="js/config.js?v=20261223q">
-<link rel="preload" as="script" href="js/traits.js?v=20261223q">
-<link rel="preload" as="script" href="js/quests.js?v=20261223q">
-<link rel="preload" as="script" href="js/demo.js?v=20261223q">
-<link rel="preload" as="script" href="js/audio.js?v=20261223q">
-<link rel="preload" as="script" href="js/art.js?v=20261223q">
-<link rel="preload" as="script" href="js/looks.js?v=20261223q">
-<link rel="preload" as="script" href="js/card.js?v=20261223q">
-<link rel="preload" as="script" href="js/scenery.js?v=20261223q">
-<link rel="preload" as="script" href="js/pickups.js?v=20261223q">
-<link rel="preload" as="script" href="js/game.js?v=20261223q">
-<link rel="preload" as="script" href="js/wallet.js?v=20261223q">
-<link rel="preload" as="script" href="js/ui.js?v=20261223q">
+<link rel="preload" as="script" href="vendor/three.min.js?v=20261223r">
+<link rel="preload" as="script" href="js/config.js?v=20261223r">
+<link rel="preload" as="script" href="js/traits.js?v=20261223r">
+<link rel="preload" as="script" href="js/quests.js?v=20261223r">
+<link rel="preload" as="script" href="js/demo.js?v=20261223r">
+<link rel="preload" as="script" href="js/audio.js?v=20261223r">
+<link rel="preload" as="script" href="js/art.js?v=20261223r">
+<link rel="preload" as="script" href="js/looks.js?v=20261223r">
+<link rel="preload" as="script" href="js/card.js?v=20261223r">
+<link rel="preload" as="script" href="js/scenery.js?v=20261223r">
+<link rel="preload" as="script" href="js/pickups.js?v=20261223r">
+<link rel="preload" as="script" href="js/game.js?v=20261223r">
+<link rel="preload" as="script" href="js/wallet.js?v=20261223r">
+<link rel="preload" as="script" href="js/ui.js?v=20261223r">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&family=Chakra+Petch:wght@500;600;700&display=swap" media="print" onload="this.media='all'">
 <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&family=Chakra+Petch:wght@500;600;700&display=swap"></noscript>
-<link rel="stylesheet" href="css/style.css?v=20261223q">
+<link rel="stylesheet" href="css/style.css?v=20261223r">
 </head>
 <body>
 <!-- In-game HUD -->
@@ -211,7 +211,7 @@
     <div class="how-head">
       <button id="howBack" class="ghost">Back</button>
       <h2>HOW TO PLAY</h2>
-      <span id="howStep" class="how-step">1 / 7</span>
+      <span id="howStep" class="how-step">1 / 8</span>
     </div>
     <div id="howViewport" class="how-viewport">
       <div id="howTrack" class="how-track">
@@ -278,6 +278,17 @@
             <li>The contract <b>checks every run itself</b>: forged, edited, stolen or repeated tickets are refused.</li>
             <li>Your best run, streak and badge show on the <b>public on-chain Ranks</b> and your own pilot card, for anyone to see.</li>
             <li>The game runs on <b>Sui testnet</b>: switch your wallet to Testnet. Saving needs a tiny gas fee in test SUI, free at <b>faucet.sui.io</b>.</li>
+          </ul>
+        </section>
+        <section class="how-page">
+          <div class="how-kicker">8 · THE RUN LOG</div>
+          <div id="howLog" class="how-visual how-chain"></div>
+          <ul class="how-points">
+            <li><b>Every run is recorded on Sui</b>: Cruise, Cup, and runs without a wallet too (guests, judges, test flights and Cup practice, as <b>demo</b> runs). No wallet step and no gas for you: the game's server pays.</li>
+            <li><b>The referee replays it first.</b> Your run's world comes from a seed the server picks, and your rocket's path is flown again through the game's own rules. Faked, edited or sped-up runs are refused, and only the replay's numbers count.</li>
+            <li><b>The replay file goes on Walrus</b>: the seed and your whole path, signed by the referee, so anyone can replay your run and get exactly the same result.</li>
+            <li>When a run ends, the game-over card shows <b>Recording on Sui</b>, then links to the <b>Sui transaction</b> and the <b>replay file on Walrus</b>.</li>
+            <li>Demo runs are on the log but never on the Ranks or in the Cup. <a id="howRunLog" target="_blank" rel="noopener" style="display:none">See every run in the log ↗</a></li>
           </ul>
         </section>
       </div>
@@ -407,7 +418,7 @@ window.addEventListener("error", function (e) {
 });
 function loadScript(src, ok, fail) {
   var s = document.createElement("script");
-  s.src = src + "?v=20261223q"; s.onload = ok; s.onerror = fail;
+  s.src = src + "?v=20261223r"; s.onload = ok; s.onerror = fail;
   document.head.appendChild(s);
 }
 function loadAll(list, done) {
