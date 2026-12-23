@@ -1146,3 +1146,6 @@ body.game-over #dist, body.game-over #distM, body.game-over #score { visibility:
   .logo-1, .logo-2 { font-size: clamp(52px, min(9vw, 13.5vh), 124px); }
   .tagline { margin: 10px 0 16px; }
 }
+/* ENTER CUP while the Cup takes no entries: faded and flat, no glow */
+.play.closed { background: #8a7a62; color: #2a1d10; box-shadow: 0 5px 0 #50463a; animation: none; opacity: 0.72; cursor: not-allowed; filter: saturate(0.45); }
+.play.closed:hover, .play.closed:active { transform: none; box-shadow: 0 5px 0 #50463a; }

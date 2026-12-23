@@ -501,8 +501,12 @@
     $("modePrizeSub").textContent = ready ? units(P.plan.total, P.decimals) + " " + P.symbol + " this week" : P && !P.enabled ? "Coming soon" : "Weekly LOFI prize";
     $("playBtn").classList.toggle("prize", prize);
     const pay = prize && readPay();
-    $("playSub").textContent = !prize || !S.token ? "" : !ready ? (P ? "closed" : "") : pay ? "paid run ready" : prizeFee() + " per run";
-    if (prize && S.token) document.querySelector("#playBtn .play-label").textContent = S.buying ? "CHECK YOUR WALLET" : "ENTER CUP";
+    // The Cup isn't taking entries (not set up yet, or no run fee): the button fades and the practice link is the way in
+    const closed = cupClosed();
+    $("playBtn").classList.toggle("closed", closed);
+    $("playBtn").setAttribute("aria-disabled", closed ? "true" : "false");
+    $("playSub").textContent = closed ? (P.enabled ? "closed" : "coming soon") : !prize || !S.token ? "" : !ready ? "" : pay ? "paid run ready" : prizeFee() + " per run";
+    if (prize && (S.token || closed)) document.querySelector("#playBtn .play-label").textContent = S.buying ? "CHECK YOUR WALLET" : "ENTER CUP";
     const alt = $("altPlay");
     alt.textContent = prize ? (S.token ? "Free practice run (not counted)" : "No wallet? Try a free Cup practice run")
       : S.token ? "" : S.guest ? "Playing as guest · connect a wallet to get ranked" : "No wallet? Play as guest";
@@ -613,7 +617,16 @@
   }
 
   // ---------- A run ----------
+  // Cup mode while the Cup takes no entries (an unflown paid run can still fly)
+  const cupClosed = () => S.gameMode === "prize" && !!S.prize && !(S.prize.enabled && S.prize.open) && !readPay();
   function play() {
+    if (cupClosed()) {   // a faded ENTER CUP: say why, and point at the free practice run
+      const note = $("playNote");
+      note.textContent = (S.prize.enabled ? "The Cup is closed right now." : "The Cup opens soon.") + " Try a free practice run below.";
+      note.classList.add("warn"); placeHero();
+      setTimeout(() => { note.classList.remove("warn"); placeHero(); }, 4000);
+      return;
+    }
     // Every run is saved on-chain, so a wallet is connected first (PLAY connects, then flies)
     if (!S.token && !S.guest) { connectWallet().then(() => { if (S.token && $("menuPanel").classList.contains("show")) play(); }); return; }
     if (S.gameMode === "prize") { if (S.token) playPrize(); else practiceCup(); return; }
