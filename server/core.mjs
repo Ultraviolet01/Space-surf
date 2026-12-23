@@ -197,6 +197,8 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
     try { pay = await pz.runPayment(digest, id); }
     catch (e) { console.error("prize payment", e.message); throw new HttpError(503, "Couldn't check your payment on Sui mainnet. Try again in a moment: your payment is safe."); }
     if (!pay) throw new HttpError(402, "No Prize run payment from your wallet was found in that transaction");
+    const st = await readPrize(pz, Quests.weekNumber(now()), true).catch(() => null);
+    if (st && (BigInt(st.runFee) <= 0n || BigInt(st.sponsor) <= 0n)) throw new HttpError(409, "The Cup opens once its prize pool is funded. Your payment is safe: it flies as soon as the Cup opens this week.");
     const cur = Quests.weekNumber(now());
     const late = pay.week === cur - 1 && now() - Quests.nextWeekAt(now() - 7 * DAY) < WEEK_GRACE;
     if (pay.week !== cur && !late) throw new HttpError(409, "That payment was for an earlier week");
@@ -468,7 +470,9 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
     let me = null;
     if (id) { const i = board.findIndex((e) => e.id === id); me = { address: id, rank: i >= 0 ? i + 1 : null, points: i >= 0 ? board[i].points : 0 }; }
     const f = (v) => formatUnits(v, PRIZE.decimals);
-    return { ...prizeConf(), open: BigInt(st.runFee) > 0n, week: w, endsAt: Quests.nextWeekAt(now()), sponsor: String(st.sponsor), runFee: String(st.runFee),
+    // The Cup takes entries once it has a run fee and a funded prize (a sponsor deposit): no Cup with an empty prize
+    const waiting = BigInt(st.runFee) <= 0n ? "fee" : BigInt(st.sponsor) <= 0n ? "deposit" : null;
+    return { ...prizeConf(), open: !waiting, waiting, week: w, endsAt: Quests.nextWeekAt(now()), sponsor: String(st.sponsor), runFee: String(st.runFee),
       totalPaid: String(st.totalPaid), totalDeposited: String(st.totalDeposited), plan, me,
       text: { sponsor: f(st.sponsor), runFee: f(st.runFee), total: f(plan.total), fees: f(plan.feesAmount), sponsorPart: f(plan.sponsorAmount), totalPaid: f(st.totalPaid) } };
   }

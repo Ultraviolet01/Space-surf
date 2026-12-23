@@ -10,12 +10,14 @@ const E9 = 1_000_000_000n;
 const ENV = { PRIZE_PACKAGE: "0x" + "c3".repeat(32), PRIZE_POOL: "0x" + "d4".repeat(32) };
 const digest = (i) => "Dg" + String(i).padStart(4, "0").replace(/\d/g, (d) => "ABCDEFGHJK"[d]) + "x".repeat(38);   // base58-looking transaction digests
 
+// A funded pool by default (the Cup only opens with a sponsor deposit); a test can set its own `sponsor` through chain()
+const SPONSOR = 1_000n * 1_000_000_000n;
 // A stand-in pool: `chain(week)` gives the on-chain state; `paid` maps digest -> { player, week } (RunBought events)
 function setup({ chain = () => ({}), paid = new Map(), env = ENV, startAt = 1_700_000_000_000 } = {}) {
   let t = startAt;
   const prize = {
     calls: [],
-    async state(week, opts) { this.calls.push([week, opts]); return { sponsor: "0", runFee: String(50n * E9), totalDeposited: "0", totalPaid: "0", paid: false, fees: "0", runs: "0", players: [], ...chain(week), week }; },
+    async state(week, opts) { this.calls.push([week, opts]); return { sponsor: String(SPONSOR), runFee: String(50n * E9), totalDeposited: "0", totalPaid: "0", paid: false, fees: "0", runs: "0", players: [], ...chain(week), week }; },
     async runPayment(d, player) { const p = paid.get(d); return p && p.player === player ? { week: p.week ?? Quests.weekNumber(t), fee: String(50n * E9), run: 1 } : null; },
   };
   // Every test wallet holds Mystic Yeti #1 (the Cup is for Yeti holders), unless it's in `noYeti`
@@ -226,4 +228,18 @@ test("prize: reads the Pool, the week's fees and players, and RunBought payments
   assert.equal(await pz.runPayment("ok", players[1]), null);                                   // not this player's payment
   assert.equal(await pz.runPayment("failed", players[0]), null);
   assert.deepEqual(await pz.runPayment("slow", players[0]), { week: 7, fee: "250", run: 2 });  // waits for the fullnode
+});
+
+test("the Cup stays locked until the prize pool has a deposit, and a payment made meanwhile still flies once it opens", async () => {
+  let sponsor = "0";
+  const s = setup({ chain: () => ({ sponsor }) });
+  const p = await s.join("early", "Early");
+  const info = await s.call("GET", "/api/prize", null, p.token);
+  assert.equal(info.body.open, false); assert.equal(info.body.waiting, "deposit");
+  s.paid.set(digest(91), { player: p.address });
+  const r = await s.call("POST", "/api/run/start", { mode: "prize", payment: digest(91) }, p.token);
+  assert.equal(r.status, 409); assert.match(r.body.error, /prize pool is funded/);
+  sponsor = String(500n * 1_000_000_000n);   // the admin deposits
+  assert.equal((await s.call("GET", "/api/prize?fresh=1", null, p.token)).body.open, true);
+  assert.equal((await s.call("POST", "/api/run/start", { mode: "prize", payment: digest(91) }, p.token)).status, 200);
 });

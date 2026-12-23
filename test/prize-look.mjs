@@ -60,6 +60,7 @@ await page.addInitScript(({ address, pub }) => {
 }, { address: wallet.address, pub: [...wallet.keypair.getPublicKey().toRawBytes()] });
 await page.goto("http://localhost:3196/", { waitUntil: "load" });
 await page.waitForSelector("#playBtn"); await page.waitForTimeout(800);
+if (await page.locator("#tourCard.show").count()) await page.click("#tourClose");   // the tour pops up for visitors
 await page.click("#pilotChip"); await page.waitForTimeout(2500);
 // Home in Prize mode
 await page.click('.mode-opt[data-mode="prize"]'); await page.waitForTimeout(1200);

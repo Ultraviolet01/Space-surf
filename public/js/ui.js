@@ -513,7 +513,7 @@
     $("playBtn").classList.toggle("closed", closed || locked);
     $("playBtn").setAttribute("aria-disabled", closed || locked ? "true" : "false");
     $("playBtn").disabled = locked;
-    $("playSub").textContent = locked ? "Mystic Yeti holders only" : closed ? (P.enabled ? "closed" : "coming soon") : !prize || !S.token ? "" : !ready ? "" : pay ? "paid run ready" : prizeFee() + " per run";
+    $("playSub").textContent = locked ? "Mystic Yeti holders only" : closed ? (!P.enabled ? "coming soon" : P.waiting === "deposit" ? "awaiting prize deposit" : "closed") : !prize || !S.token ? "" : !ready ? "" : pay ? "paid run ready" : prizeFee() + " per run";
     if (prize && (S.token || closed || locked)) document.querySelector("#playBtn .play-label").textContent = S.buying ? "CHECK YOUR WALLET" : "ENTER CUP";
     const alt = $("altPlay");
     alt.textContent = prize ? (S.token ? "Free practice run (not counted)" : "No wallet? Try a free Cup practice run")
@@ -522,7 +522,7 @@
     alt.style.display = alt.textContent ? "" : "none";
     if (!S.token && S.guest && !prize) document.querySelector("#playBtn .play-label").textContent = "PLAY";
     $("playNote").textContent = locked ? "No Mystic Yeti in this wallet. Space Surf is for Mystic Yeti holders." : !prize ? "" : P && !P.enabled ? "The Cup opens soon: a weekly LOFI prize for the best runs."
-      : P && !P.open ? "The Cup is closed right now." : "Best single run this week wins · top 10 share the prize";
+      : P && !P.open ? (P.waiting === "deposit" ? "The Cup opens once its prize pool is funded." : "The Cup is closed right now.") : "Best single run this week wins · top 10 share the prize";
     $("playNote").classList.toggle("warn", locked);
   }
   async function loadPrizeInfo(fresh) {
@@ -542,7 +542,7 @@
     if (old) return old.digest;
     const P = await loadPrizeInfo(true);
     if (!P || !P.enabled) throw new Error("The Cup isn't open yet");
-    if (!P.open) throw new Error("The Cup is closed right now");
+    if (!P.open) throw new Error(P.waiting === "deposit" ? "The Cup opens once its prize pool is funded" : "The Cup is closed right now");
     say("Approve " + prizeFee() + " in your wallet (Sui mainnet)...");
     const r = await root.SkimWallet.prizeBuyRun(P, S.address, P.runFee);
     store.set(PAY_KEY, JSON.stringify({ digest: r.digest, address: S.address, week: P.week, at: Date.now() }));
@@ -643,7 +643,7 @@
     if (noYeti()) return;
     if (S.gameMode === "prize" && cupClosed()) {   // a faded ENTER CUP: say why, and point at the free practice run
       const note = $("playNote");
-      note.textContent = (S.prize.enabled ? "The Cup is closed right now." : "The Cup opens soon.") + " Try a free practice run below.";
+      note.textContent = (!S.prize.enabled ? "The Cup opens soon." : S.prize.waiting === "deposit" ? "The Cup opens once its prize pool is funded." : "The Cup is closed right now.") + " Try a free practice run below.";
       note.classList.add("warn"); placeHero();
       setTimeout(() => { note.classList.remove("warn"); placeHero(); }, 4000);
       return;
@@ -1310,7 +1310,7 @@
       '<div class="wp-card"><div class="wp-k">ENDS IN</div><div class="wp-v" id="prizeEnds">' + esc(until(r.endsAt)) + '</div><div class="wp-d">Monday 00:00 UTC · ' +
         plan.runs + " run" + (plan.runs === 1 ? "" : "s") + " by " + plan.players + " pilot" + (plan.players === 1 ? "" : "s") + "</div></div>" +
       '<div class="wp-card wp-ent"><div><div class="wp-k">CUP ENTRY</div><div class="wp-v">' + (r.open ? esc(units(r.runFee, dec)) + " <small>" + sym + "</small>" : "Closed") + "</div>" +
-        '<div class="wp-d">' + (r.open ? "Enter as many Cup runs as you like: your best one counts." : "The Cup is closed right now.") + "</div></div>" +
+        '<div class="wp-d">' + (r.open ? "Enter as many Cup runs as you like: your best one counts." : (r.waiting === "deposit" ? "The Cup opens once its prize pool is funded." : "The Cup is closed right now.")) + "</div></div>" +
         (r.open ? '<button id="prizePlayBtn">' + (S.token ? "Enter the Cup" : "Connect to play") + "</button>" : "") + "</div>";
     const btn = $("prizePlayBtn");
     if (btn) btn.onclick = () => (S.token ? flyFrom("prize")() : connectWallet());
