@@ -624,7 +624,6 @@
     $("tourCup").onclick = go(() => { setMode("prize"); practiceCup(); });
     $("tourRanks").onclick = go(() => openLeaderboard("free"));
     $("tourPrize").onclick = go(() => openPrize());
-    $("tourWallet").onclick = go(() => connectWallet());
     $("tourHow").onclick = go(() => openHow());
     $("tourBtn").onclick = () => card.classList.add("show");
     // The tour pops up as soon as the game loads, for anyone who isn't flying their own Yeti yet (judges, visitors,
