@@ -1149,3 +1149,7 @@ body.game-over #dist, body.game-over #distM, body.game-over #score { visibility:
 /* ENTER CUP while the Cup takes no entries: faded and flat, no glow */
 .play.closed { background: #8a7a62; color: #2a1d10; box-shadow: 0 5px 0 #50463a; animation: none; opacity: 0.72; cursor: not-allowed; filter: saturate(0.45); }
 .play.closed:hover, .play.closed:active { transform: none; box-shadow: 0 5px 0 #50463a; }
+/* Three modes side by side: Cruise, Cup, Practice */
+.mode-switch { width: min(340px, 100%); }
+.mode-opt b { font-size: 13px; letter-spacing: 1px; }
+.mode-opt span { font-size: 10px; }

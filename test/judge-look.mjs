@@ -25,20 +25,23 @@ await page.waitForTimeout(600);
 await page.screenshot({ path: OUT + "/judge-tour.png" });
 await page.click("#tourClose");
 ok(await page.$eval("#altPlay", (b) => b.textContent) === "No wallet? Play as guest", "home offers a guest run");
-ok((await page.$$(".pilot-card.demo")).length >= 8, "showcase Yetis are in the pilot row");
+ok((await page.$$(".pilot-card")).length === 0, "Cruise without a Yeti: just the rocket, no showcase row");
+await page.click('.mode-opt[data-mode="practice"]'); await page.waitForTimeout(400);
+ok((await page.$$(".pilot-card.demo")).length >= 8, "Practice: the showcase Yetis are in the pilot row");
+await page.click('.mode-opt[data-mode="free"]'); await page.waitForTimeout(400);
 await page.screenshot({ path: OUT + "/judge-home.png" });
-// Tour step 2: a one-of-one showcase Yeti, as a guest
+// Tour step 2: a one-of-one showcase Yeti, in Practice
 await page.click("#tourBtn"); await page.click("#tourYeti");
-await page.waitForFunction(() => /READY/.test(document.getElementById("msg").innerText), null, { timeout: 30000 });
+await page.waitForFunction(() => /PRACTICE,/.test(document.getElementById("msg").innerText), null, { timeout: 30000 });
 await page.waitForTimeout(800);
 const ready = await page.$eval("#msg", (m) => m.innerText);
-ok(/YETI #2973/.test(ready) && /Guest run/.test(ready), "guest run with showcase Yeti #2973 is ready");
+ok(/YETI #2973/.test(ready) && /Practice run/.test(ready), "practice run with showcase Yeti #2973 is ready");
 await page.screenshot({ path: OUT + "/judge-ready.png" });
 await page.keyboard.press("Space"); await page.waitForTimeout(3000);
 await page.screenshot({ path: OUT + "/judge-flying.png" });
 await page.evaluate(() => document.getElementById("pauseEnd").click());   // ends the run (or it already crashed)
 await toGameOver();
-ok(/Guest run: not ranked/.test(await page.$eval("#goRank", (e) => e.innerText)), "game over says the guest run isn't ranked");
+ok(/Practice run: not ranked/.test(await page.$eval("#goRank", (e) => e.innerText)), "game over says the practice run isn't ranked");
 await page.screenshot({ path: OUT + "/judge-over.png" });
 // Tour step 3: a free Cup practice run
 await page.click("#endHomeBtn"); await page.waitForTimeout(500);

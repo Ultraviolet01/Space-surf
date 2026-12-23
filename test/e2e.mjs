@@ -67,8 +67,11 @@ const flying = () => page.evaluate(() => SkimUI._game().state);
 await page.goto("http://localhost:3199/#test", { waitUntil: "load" });
 await page.waitForSelector("#playBtn", { timeout: 20000 });
 await page.waitForTimeout(1500); await shot("01-home");
-ok((await page.locator(".pilot-card.yeti:not(.demo):not(.rocket-card)").count()) === 0 && (await page.locator(".pilot-card.demo").count()) >= 8, "before connecting: only showcase Yetis (test flights), no owned Yeti pilots");
-ok(!(await page.locator("#menuPanel >> text=/NFT|practice|laser/i").count()), "no NFT / practice / laser wording on the Cruise home screen");
+ok((await page.locator(".pilot-card").count()) === 0, "before connecting, Cruise: no Yeti pilots, just the rocket");
+await page.click('.mode-opt[data-mode="practice"]'); await page.waitForTimeout(400);
+ok((await page.locator(".pilot-card.yeti:not(.demo)").count()) === 0 && (await page.locator(".pilot-card.demo").count()) >= 8, "Practice: the showcase Yetis to try, no owned Yeti pilots");
+await page.click('.mode-opt[data-mode="free"]'); await page.waitForTimeout(400);
+ok(!(await page.locator("#menuPanel >> text=/NFT|laser/i").count()), "no NFT / laser wording on the Cruise home screen");
 ok(/CONNECT & PLAY/.test(await page.locator("#playBtn").innerText()), "PLAY asks for a wallet first: " + await page.locator("#playBtn").innerText());
 
 // Connect the Sui wallet (signs a free message), then the pilot name

@@ -29,7 +29,8 @@
     lastRun: null,          // the finished run, for the run card
     yetis: [],              // the wallet's Mystic Yetis on Sui mainnet: [{ number, name, pilot }]; each one is a pilot only this wallet can fly
     tier: null,             // the wallet's LOFI holder tier
-    gameMode: "free",       // the home screen's mode: "free" (quests, streak, banked lives) or "prize" (pay per run, weekly LOFI prize)
+    gameMode: "free",       // the home screen's mode: "free" (Cruise: quests, streak, banked lives), "prize" (Cup: pay per run,
+                            // weekly LOFI prize) or "practice" (fly any showcase Yeti, never ranked)
     runMode: "free",        // the mode of the run screen that's up
     prize: null,            // GET /api/prize (the pool, the run fee, this week's prize)
     prizePay: null,         // the paid run's transaction digest, for /run/start
@@ -45,7 +46,8 @@
   const LOFI_TIERS = { whale: "LOFI Whale", gold: "LOFI Gold", silver: "LOFI Silver", bronze: "LOFI Bronze" };
   // Showcase Yetis (js/showcase.js): real Yetis anyone can take on a test flight while their wallet holds none
   const SHOWCASE = (root.SkimShowcase || []).map(y => ({ number: y.number, name: "Mystic Yeti #" + y.number, pilot: "yeti" + y.number, traits: y.traits || {}, demo: true }));
-  const fleet = () => (S.yetis.length ? S.yetis : SHOWCASE);
+  // Cruise and Cup: the wallet's own Yetis (none: the plain rocket). Practice: those plus every showcase Yeti.
+  const fleet = () => (S.gameMode === "practice" ? S.yetis.concat(SHOWCASE.filter(d => !S.yetis.some(y => y.number === d.number))) : S.yetis);
   const isDemo = id => !!yetiNum(id) && !S.yetis.some(y => y.pilot === id) && SHOWCASE.some(y => y.pilot === id);
   function PILOT_IDS() { return ["rocket"].concat(fleet().map(y => y.pilot)); }
   const pilotInfo = id => {
@@ -55,7 +57,9 @@
       return { id, name: "YETI #" + n, tagline: (one["Mystic Yeti"] ? "The one-of-one " + one["Mystic Yeti"] + ". " : "") + "Showcase Yeti: a test flight, not ranked", shell: YETI_COLOR, yeti: n, demo: true };
     }
     if (n) return { id, name: "YETI #" + n, tagline: "Your Mystic Yeti #" + n + ". Only its holder can fly it", shell: YETI_COLOR, yeti: n };
-    return { id: "rocket", name: "ROCKET", tagline: S.yetis.length ? "Tap one of your Yetis to fly it" : S.token ? "No Mystic Yeti in this wallet · tap a showcase Yeti to try one" : "Tap a Yeti to try it, or connect a wallet that holds one", shell: "#ff9a3c" };
+    return { id: "rocket", name: "ROCKET", tagline: S.gameMode === "practice" ? "Tap a Yeti to take it for a test flight"
+      : S.yetis.length ? "Tap one of your Yetis to fly it"
+      : (S.token ? "No Mystic Yeti in this wallet" : "Hold a Mystic Yeti to fly as your Yeti") + " · try one in Practice", shell: "#ff9a3c" };
   };
   const pilotColor = id => pilotInfo(id).shell;
   // Each pilot's three views are drawn once and reused (they are textures for the game). A Yeti's views are drawn
@@ -158,12 +162,12 @@
     $("playBtn").onclick = play;
     $("altPlay").onclick = altPlay;
     setupTour();
-    S.gameMode = store.get(MODE_KEY) === "prize" ? "prize" : "free";
+    S.gameMode = ["prize", "practice"].includes(store.get(MODE_KEY)) ? store.get(MODE_KEY) : "free";
     document.querySelectorAll("#modeSwitch .mode-opt").forEach(b => { b.onclick = () => setMode(b.dataset.mode); });
     document.querySelectorAll("#lbTabs button").forEach(b => { b.onclick = () => openLeaderboard(b.dataset.tab); });
     loadPrizeInfo();
     $("pilotChip").onclick = () => (S.token ? openPilotName() : connectWallet());
-    $("lbBtn").onclick = () => openLeaderboard(S.gameMode);
+    $("lbBtn").onclick = () => openLeaderboard(S.gameMode === "prize" ? "prize" : "free");
     $("howBtn").onclick = openHow;
     $("howBack").onclick = () => show("menuPanel");
     $("lbBack").onclick = () => show("menuPanel");
@@ -197,7 +201,7 @@
     $("cardBtn").onclick = openCard;
     $("againBtn").onclick = playAgain;
     $("endHomeBtn").onclick = backToMenu;
-    $("endLbBtn").onclick = () => { const t = S.runMode; backToMenu(); openLeaderboard(t); };
+    $("endLbBtn").onclick = () => { const t = S.runMode === "prize" ? "prize" : "free"; backToMenu(); openLeaderboard(t); };
     window.addEventListener("keydown", e => {
       if (e.code === "KeyR" && !e.repeat && game.state === "dead" && !document.querySelector(".panel.show") && e.target.tagName !== "INPUT") playAgain();
     });
@@ -289,15 +293,16 @@
       "<li><b>Pick one</b> and it rides your rocket, drawn from its own traits: fur, head gear, outfit and all. The 54 one-of-ones each have their own look.</li>" +
       "<li><b>Lots of Yetis?</b> They sit in one row: swipe it, scroll it, or press <b>← →</b>. Your last pick is remembered.</li>" +
       "<li><b>Only the holder</b> can fly a Yeti. Every run checks the wallet; sell or send one and it leaves your list.</li>" +
-      "<li>Yetis are read from <b>Sui mainnet</b>, same address, so keep your wallet on Testnet. No Yeti? You fly the rocket on your own.</li></ul></div>" +
+      "<li>Yetis are read from <b>Sui mainnet</b>, same address, so keep your wallet on Testnet. No Yeti? You fly the rocket on your own, or try any Yeti in <b>Practice</b>.</li></ul></div>" +
       '<div class="md" style="--pc:#ffcf4d"><div class="md-n" style="color:#ffcf4d">LOFI BADGE</div><ul>' +
       "<li>Hold <b>LOFI</b> in the same wallet and a badge shows next to your name on the Ranks.</li>" +
       '<li><span class="lofi-badge t-bronze">LOFI Bronze</span> 1,000+</li><li><span class="lofi-badge t-silver">LOFI Silver</span> 100,000+</li>' +
       '<li><span class="lofi-badge t-gold">LOFI Gold</span> 1,000,000+</li><li><span class="lofi-badge t-whale">LOFI Whale</span> 10,000,000+</li></ul></div>' +
-      '<div class="md" style="--pc:#c9a7ff"><div class="md-n" style="color:#c9a7ff">TWO MODES</div><ul>' +
+      '<div class="md" style="--pc:#c9a7ff"><div class="md-n" style="color:#c9a7ff">THREE MODES</div><ul>' +
       "<li><b>Cruise:</b> quests, badges, your streak and banked streak lives. On the Cruise weekly board and the all-time Ranks.</li>" +
       "<li><b>Cup:</b> the weekly LOFI Cup. Each run has a small <b>LOFI</b> entry fee on Sui mainnet. Plain runs: no streak lives, no quests. Your best single run counts.</li>" +
       "<li>The <b>top 10</b> of the Cup board share the week's prize: 30 · 20 · 12 · 8 · 6 · 6 · 5 · 5 · 4 · 4%.</li>" +
+      "<li><b>Practice:</b> fly any showcase Mystic Yeti, no wallet or NFT needed. Free, and never on the Ranks.</li>" +
       "<li>Pick the mode above <b>PLAY</b>. <b>Ranks</b> has a tab for each weekly board; <b>Prize</b> shows the prize and who's winning.</li></ul></div>";
     // Page 6: a sample streak, 4 days in, with the day-6 reward ahead
     $("howStreak").innerHTML = '<div class="hs-top">' + bigFlame(4, false) + '<div class="qs-big">4<span>DAY STREAK</span></div></div>' +
@@ -407,9 +412,11 @@
     const box = $("pilotPick");
     box.innerHTML = "";
     // The wallet's Mystic Yetis, each a pilot of its own: one row that scrolls sideways, however many there are
-    const show = !S.yetis.length, list = show ? SHOWCASE : S.yetis.slice().sort((a, b) => a.number - b.number), n = list.length;
-    $("pilotCount").textContent = show ? "SHOWCASE YETIS · TRY ONE" + (n > 4 ? " · scroll ›" : "") : n > 1 ? "MY YETIS · " + n + (n > 4 ? " · scroll ›" : "") : "";
-    $("pilotCount").style.display = show || n > 1 ? "" : "none";
+    const practice = S.gameMode === "practice", own = S.yetis.slice().sort((a, b) => a.number - b.number);
+    const list = practice ? own.concat(fleet().filter(y => y.demo)) : own, n = list.length;
+    $("pilotCount").textContent = practice ? "PRACTICE · TRY ANY YETI" + (n > 4 ? " · scroll ›" : "") : n > 1 ? "MY YETIS · " + n + (n > 4 ? " · scroll ›" : "") : "";
+    $("pilotCount").style.display = practice || n > 1 ? "" : "none";
+    box.style.display = n ? "" : "none";
     list.forEach(y => {
       const b = document.createElement("button");
       b.className = "pilot-card yeti" + (y.demo ? " demo" : ""); b.dataset.pilot = y.pilot; b.setAttribute("role", "radio");
@@ -486,9 +493,17 @@
   // small LOFI fee on Sui mainnet (it goes into this week's prize); plain runs, on the Prize weekly board, whose top 10
   // share the prize.
   function setMode(m) {
-    S.gameMode = m === "prize" ? "prize" : "free";
+    const was = S.gameMode;
+    S.gameMode = m === "prize" || m === "practice" ? m : "free";
     store.set(MODE_KEY, S.gameMode);
     if (S.gameMode === "prize") loadPrizeInfo();
+    if ((was === "practice") !== (S.gameMode === "practice")) {
+      buildPilotPicker();
+      // Into Practice: a showcase Yeti is ready to fly. Out of it: showcase Yetis stay behind.
+      const first = fleet()[0];
+      if (S.gameMode === "practice" && S.pilot === "rocket" && first) { refreshHome(); return pickPilot(first.pilot); }
+      if (!PILOT_IDS().includes(S.pilot)) { S.pilot = "rocket"; store.set(PILOT_KEY, "rocket"); applyPilot(); }
+    }
     refreshHome();
   }
   const prizeFee = () => (S.prize && S.prize.enabled ? units(S.prize.runFee, S.prize.decimals) + " " + S.prize.symbol : "");
@@ -512,7 +527,13 @@
       : S.token ? "" : S.guest ? "Playing as guest · connect a wallet to get ranked" : "No wallet? Play as guest";
     alt.style.display = alt.textContent ? "" : "none";
     if (!S.token && S.guest && !prize) document.querySelector("#playBtn .play-label").textContent = "PLAY";
-    $("playNote").textContent = !prize ? "" : P && !P.enabled ? "The Cup opens soon: a weekly LOFI prize for the best runs."
+    if (S.gameMode === "practice") {   // no wallet needed, never ranked
+      document.querySelector("#playBtn .play-label").textContent = "PRACTICE";
+      $("playSub").textContent = "free · not ranked";
+      alt.textContent = ""; alt.style.display = "none";
+      $("playBtn").classList.remove("needs-wallet");
+    }
+    $("playNote").textContent = S.gameMode === "practice" ? "" : !prize ? "" : P && !P.enabled ? "The Cup opens soon: a weekly LOFI prize for the best runs."
       : P && !P.open ? "The Cup is closed right now." : "Best single run this week wins · top 10 share the prize";
   }
   async function loadPrizeInfo(fresh) {
@@ -588,6 +609,14 @@
     if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
     game.toReady();
   }
+  // Practice: any Yeti, no wallet, no quests or streak lives, never ranked
+  function practiceRun() {
+    S.runMode = "practice"; S.cupPractice = false; S.prizePay = null; S.mode = "play";
+    applyPilot();
+    show(null);
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    game.toReady();
+  }
   function altPlay() {
     if (S.gameMode === "prize") { practiceCup(); return; }
     if (S.token) return;
@@ -602,10 +631,10 @@
     $("tourClose").onclick = close;
     $("tourGuest").onclick = go(() => { setMode("free"); pickPilot("rocket"); playGuest(); });
     $("tourYeti").onclick = go(async () => {
-      setMode("free");
+      setMode("practice");
       const one = SHOWCASE.find(y => y.traits["Mystic Yeti"]) || SHOWCASE[0];
-      if (!S.yetis.length && one) await pickPilot(one.pilot);
-      if (S.token) play(); else playGuest();
+      if (one) await pickPilot(one.pilot);
+      play();
     });
     $("tourCup").onclick = go(() => { setMode("prize"); practiceCup(); });
     $("tourRanks").onclick = go(() => openLeaderboard("free"));
@@ -627,6 +656,7 @@
       setTimeout(() => { note.classList.remove("warn"); placeHero(); }, 4000);
       return;
     }
+    if (S.gameMode === "practice") { practiceRun(); return; }
     // Every run is saved on-chain, so a wallet is connected first (PLAY connects, then flies)
     if (!S.token && !S.guest) { connectWallet().then(() => { if (S.token && $("menuPanel").classList.contains("show")) play(); }); return; }
     if (S.gameMode === "prize") { if (S.token) playPrize(); else practiceCup(); return; }
@@ -655,7 +685,7 @@
   }
 
   function onReady() {
-    S.bankLives = S.runMode === "prize" ? 0 : Demo.lives();   // Prize mode is plain: no banked streak lives
+    S.bankLives = S.runMode !== "free" ? 0 : Demo.lives();   // Cup and Practice runs are plain: no banked streak lives
     game.configure({ bestToBeat: readNum(BEST_KEY), bankLives: S.bankLives });
     showEndBar(false);
     closeCard();
@@ -668,9 +698,10 @@
   }
   function renderReady() {
     const p = pilotInfo(S.pilot);
-    const prize = S.runMode === "prize";
-    setMsg((prize ? (S.cupPractice ? "CUP PRACTICE, " : "CUP RUN, ") : "READY, ") + p.name, [
-      prize ? [S.cupPractice ? "Same rules as the Cup: no streak lives, no quests. Free and not counted" : "The Cup: your best run this week counts for the LOFI prize. No streak lives, no quests", "good"]
+    const prize = S.runMode === "prize", practice = S.runMode === "practice";
+    setMsg((prize ? (S.cupPractice ? "CUP PRACTICE, " : "CUP RUN, ") : practice ? "PRACTICE, " : "READY, ") + p.name, [
+      practice ? ["Practice: free and not ranked. No quests or streak lives", "good"]
+      : prize ? [S.cupPractice ? "Same rules as the Cup: no streak lives, no quests. Free and not counted" : "The Cup: your best run this week counts for the LOFI prize. No streak lives, no quests", "good"]
         : "Best score on this device: " + readNum(BEST_KEY).toLocaleString() + " pts",
       S.bankLives ? ["Streak lives: " + S.bankLives + " banked. Used after your Stardust lives run out", "good"] : "",
       S.runStatus.text ? [S.runStatus.text, S.runStatus.kind] : "",
@@ -684,7 +715,8 @@
   async function requestSession() {
     S.runId = null;
     const req = ++S.sessionReq;
-    const unranked = S.runMode === "prize" && S.cupPractice ? "Cup practice: the Cup's rules, free, not counted"
+    const unranked = S.runMode === "practice" ? "Practice run: free, not on the Ranks"
+      : S.runMode === "prize" && S.cupPractice ? "Cup practice: the Cup's rules, free, not counted"
       : !S.token ? "Guest run: everything works, it just isn't ranked. Connect a Sui wallet to join the Ranks"
       : !S.name ? "Not on the Ranks: set a pilot name (top right on the home screen) to get ranked"
       : isDemo(S.pilot) ? "Showcase Yeti: a test flight, not on the Ranks. Fly the rocket or your own Yeti to rank" : "";
@@ -737,7 +769,7 @@
     if (S.activeRunId || S.activeWait) runSession().then(id => (id ? apiCall("/run/fly", { runId: id }, S.token) : null)).catch(() => null);
     stopReveal();
     renderQuestStrip();
-    if (S.runMode !== "prize") startLiveQuests();
+    if (S.runMode === "free") startLiveQuests();
   }
   // The run's session id: known at the start, or still on its way from the server (the run waits for it)
   function runSession() {
@@ -754,8 +786,8 @@
     gameOver(result, value, prevBest);
     const prize = S.runMode === "prize";
     $("againLabel").textContent = prize && !S.cupPractice ? "AGAIN · " + (prizeFee() || "PAID") : "PLAY AGAIN";
-    // Quests, badges, the streak and streak lives: Free mode only, kept on this device
-    if (prize) goNotes([]);
+    // Quests, badges, the streak and streak lives: Cruise only, kept on this device
+    if (S.runMode !== "free") goNotes([]);
     else {
       const q = Demo.finish(result);
       if (q.badges.length) revealBadges(q.badges);
@@ -768,7 +800,8 @@
     const run = S.runCounter;
     const live = () => run === S.runCounter && game.state === "dead";
     if (!S.activeRunId && !S.activeWait) {
-      goStatus([S.runMode === "prize" && S.cupPractice ? "Cup practice: not counted. Enter the Cup to play for the prize"
+      goStatus([S.runMode === "practice" ? "Practice run: not ranked. Pick Cruise or Cup on the home screen to play for the Ranks"
+        : S.runMode === "prize" && S.cupPractice ? "Cup practice: not counted. Enter the Cup to play for the prize"
         : !S.token ? "Guest run: not ranked. Connect a Sui wallet on the home screen to join the Ranks"
         : isDemo(S.pilot) ? "Showcase Yeti: test flights aren't ranked"
         : S.name ? "Not on the Ranks: this run wasn't registered" : "Not ranked: set a pilot name on the home screen to join the Ranks", ""]);
@@ -926,7 +959,7 @@
   // Today's quests on the game over card 
   function renderGoQuests() {
     const box = $("goQuests"), r = S.quests;
-    if (!r || S.mode !== "play" || S.runMode === "prize") { box.innerHTML = ""; box.style.display = "none"; return; }
+    if (!r || S.mode !== "play" || S.runMode !== "free") { box.innerHTML = ""; box.style.display = "none"; return; }
     box.style.display = "";
     box.innerHTML = '<div class="go-qh">TODAY\'S QUESTS <b>' + r.daily.filter(q => q.done).length + "/3</b></div>" + r.daily.map(q =>
       '<div class="go-q' + (q.done ? " done" : "") + '" style="--c:' + q.badge.color + '">' + badgeIcon(q.badge, q.done ? Math.max(0, q.badge.tier) : -1, "mini") +
@@ -1494,7 +1527,7 @@
   // ----- Loading, and today's quests on the ready and crash screens -----
   function renderQuestStrip() {
     const el = $("questStrip"), r = S.quests;
-    const on = !!r && S.mode === "play" && S.runMode !== "prize" && game.state === "ready";   // after a crash the game over card shows them
+    const on = !!r && S.mode === "play" && S.runMode === "free" && game.state === "ready";   // after a crash the game over card shows them
     if (game.state === "dead") renderGoQuests();
     el.classList.toggle("show", on);
     if (!r) { el.innerHTML = ""; return; }
