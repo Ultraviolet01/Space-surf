@@ -11,25 +11,28 @@
 <meta property="og:image" content="logo-512.png">
 <!-- Start downloading three.js and every game script at once (they still run in order, below) -->
 <link rel="preconnect" href="https://cdnjs.cloudflare.com">
-<link rel="preload" as="script" href="vendor/three.min.js?v=20261223x">
-<link rel="preload" as="script" href="js/config.js?v=20261223x">
-<link rel="preload" as="script" href="js/traits.js?v=20261223x">
-<link rel="preload" as="script" href="js/quests.js?v=20261223x">
-<link rel="preload" as="script" href="js/demo.js?v=20261223x">
-<link rel="preload" as="script" href="js/audio.js?v=20261223x">
-<link rel="preload" as="script" href="js/art.js?v=20261223x">
-<link rel="preload" as="script" href="js/looks.js?v=20261223x">
-<link rel="preload" as="script" href="js/card.js?v=20261223x">
-<link rel="preload" as="script" href="js/scenery.js?v=20261223x">
-<link rel="preload" as="script" href="js/pickups.js?v=20261223x">
-<link rel="preload" as="script" href="js/game.js?v=20261223x">
-<link rel="preload" as="script" href="js/wallet.js?v=20261223x">
-<link rel="preload" as="script" href="js/ui.js?v=20261223x">
+<link rel="preload" as="script" href="vendor/three.min.js?v=20261223y">
+<link rel="preload" as="script" href="js/config.js?v=20261223y">
+<link rel="preload" as="script" href="js/traits.js?v=20261223y">
+<link rel="preload" as="script" href="js/sim.js?v=20261223y">
+<link rel="preload" as="script" href="js/quests.js?v=20261223y">
+<link rel="preload" as="script" href="js/demo.js?v=20261223y">
+<link rel="preload" as="script" href="js/audio.js?v=20261223y">
+<link rel="preload" as="script" href="js/art.js?v=20261223y">
+<link rel="preload" as="script" href="js/yeti-art.js?v=20261223y">
+<link rel="preload" as="script" href="js/showcase.js?v=20261223y">
+<link rel="preload" as="script" href="js/looks.js?v=20261223y">
+<link rel="preload" as="script" href="js/card.js?v=20261223y">
+<link rel="preload" as="script" href="js/scenery.js?v=20261223y">
+<link rel="preload" as="script" href="js/pickups.js?v=20261223y">
+<link rel="preload" as="script" href="js/game.js?v=20261223y">
+<link rel="preload" as="script" href="js/wallet.js?v=20261223y">
+<link rel="preload" as="script" href="js/ui.js?v=20261223y">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&family=Chakra+Petch:wght@500;600;700&display=swap" media="print" onload="this.media='all'">
 <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&family=Chakra+Petch:wght@500;600;700&display=swap"></noscript>
-<link rel="stylesheet" href="css/style.css?v=20261223x">
+<link rel="stylesheet" href="css/style.css?v=20261223y">
 </head>
 <body>
 <!-- In-game HUD -->
@@ -418,24 +421,26 @@ window.addEventListener("error", function (e) {
 });
 function loadScript(src, ok, fail) {
   var s = document.createElement("script");
-  s.src = src + "?v=20261223x"; s.onload = ok; s.onerror = fail;
+  s.src = src + (/^https?:/.test(src) ? "" : "?v=20261223y"); s.onload = ok; s.onerror = fail;
+  s.async = false;   // fetched alongside the others, but run in the order added
   document.head.appendChild(s);
+  return s;
 }
-function loadAll(list, done) {
-  if (!list.length) return done();
-  loadScript(list[0], function () { loadAll(list.slice(1), done); }, function () { showError("Could not load " + list[0]); });
+// All the game's scripts are fetched at once (not one after another) and run in order; the game starts when they
+// and three.js are in. If three.js can't load from this site, a copy from cdnjs is tried.
+var GAME = ["js/config.js", "js/traits.js", "js/sim.js", "js/quests.js", "js/demo.js", "js/audio.js", "js/art.js", "js/yeti-art.js", "js/showcase.js", "js/looks.js", "js/card.js", "js/scenery.js", "js/pickups.js", "js/game.js", "js/wallet.js", "js/ui.js"];
+var waiting = GAME.length + 1, started = false;
+function oneIn() {
+  if (--waiting > 0 || started) return;
+  started = true;
+  try { SkimUI.start(); } catch (e) { showError("Game failed to start: " + e.message); }
 }
-function boot() {
-  loadAll(["js/config.js", "js/traits.js", "js/sim.js", "js/quests.js", "js/demo.js", "js/audio.js", "js/art.js", "js/yeti-art.js", "js/showcase.js", "js/looks.js", "js/card.js", "js/scenery.js", "js/pickups.js", "js/game.js", "js/wallet.js", "js/ui.js"], function () {
-    try { SkimUI.start(); } catch (e) { showError("Game failed to start: " + e.message); }
-  });
-}
-// Load three.js from cdnjs, fall back to jsDelivr, otherwise tell the user why nothing shows.
-loadScript("vendor/three.min.js", boot, function () {
-  loadScript("https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js", boot, function () {
+loadScript("vendor/three.min.js", oneIn, function () {
+  loadScript("https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js", oneIn, function () {
     showError("Could not load three.js. Check your connection or any ad/content blocker, then refresh.");
   });
 });
+GAME.forEach(function (src) { loadScript(src, oneIn, function () { showError("Could not load " + src); }); });
 </script>
 </body>
 </html>

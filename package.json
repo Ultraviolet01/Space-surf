@@ -15,7 +15,8 @@
     "gen": "node scripts/gen-badges.mjs && node scripts/gen-fixtures.mjs"
   },
   "dependencies": {
-    "@mysten/sui": "^3.1.1",
+    "@mysten/sui": "^3.2.0",
+    "@mysten/walrus": "^2.0.6",
     "@vercel/functions": "^4.0.7"
   },
   "devDependencies": {

@@ -1026,7 +1026,9 @@
     if (!oc || !oc.run) return;
     const shown = S.runCounter;   // stop once another run starts
     goLog("Recording on Sui", "wait");
-    let tries = 0;
+    let tries = 0, fileTries = 0;
+    // Asked every second at first (the record usually lands within a couple of seconds), then less often
+    const next = (ms) => { logTimer = setTimeout(poll, ms != null ? ms : tries < 15 ? 1000 : 2500); };
     const poll = () => apiCall("/run/onchain?run=" + oc.run, null, S.token).then(st => {
       if (S.runCounter !== shown) return;
       if (st.state === "recorded") {
@@ -1034,13 +1036,16 @@
         if (st.txUrl) links.push('<a href="' + esc(st.txUrl) + '" target="_blank" rel="noopener">Recorded on Sui ↗</a>');
         else links.push("Recorded on Sui");
         if (st.blobUrl) links.push('<a href="' + esc(st.blobUrl) + '" target="_blank" rel="noopener">replay file on Walrus ↗</a>');
+        else if (st.fileState === "uploading") links.push('<span class="go-log-up">replay file going to Walrus…</span>');
         goLog(links.join(" · "));
+        // The Sui record is in; the Walrus file follows within about 20 s: its link shows once it's there
+        if (st.fileState === "uploading" && ++fileTries <= 30) next(2500);
         return;
       }
-      if (st.state !== "queued" || ++tries > 20) { goLog(st.state === "queued" ? "Queued to be recorded on Sui" : ""); return; }
-      logTimer = setTimeout(poll, 2500);
-    }).catch(() => { if (S.runCounter === shown && ++tries <= 20) logTimer = setTimeout(poll, 4000); });
-    logTimer = setTimeout(poll, 2000);
+      if (st.state !== "queued" || ++tries > 40) { goLog(st.state === "queued" ? "Queued to be recorded on Sui" : ""); return; }
+      next();
+    }).catch(() => { if (S.runCounter === shown && ++tries <= 40) next(3000); });
+    next(700);
   }
   function goNotes(list) {
     $("goNotes").innerHTML = (list || []).map(l => '<div class="go-note">' + esc(Array.isArray(l) ? l[0] : l) + "</div>").join("");

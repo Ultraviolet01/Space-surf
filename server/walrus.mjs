@@ -9,7 +9,7 @@ export const DEFAULT_AGGREGATOR = { mainnet: "https://aggregator.walrus-mainnet.
 // Only testnet has a free public publisher; on mainnet WALRUS_PUBLISHER must be set
 export const DEFAULT_PUBLISHER = { testnet: "https://publisher.walrus-testnet.walrus.space" };
 
-export function walrus({ publisher, aggregator, epochs = 5, token = "", fetchImpl = (...a) => fetch(...a), timeoutMs = 20000 } = {}) {
+export function walrus({ publisher, aggregator, epochs = 5, token = "", fetchImpl = (...a) => fetch(...a), timeoutMs = 20000, shards = 1000 } = {}) {
   const pub = (publisher || "").replace(/\/+$/, "");
   const agg = (aggregator || "").replace(/\/+$/, "");
   return {
@@ -32,5 +32,20 @@ export function walrus({ publisher, aggregator, epochs = 5, token = "", fetchImp
       } finally { clearTimeout(timer); }
     },
     url: (blobId) => (agg && blobId ? agg + "/v1/blobs/" + blobId : null),
+    // The blob id these bytes will get, worked out here without storing anything (a Walrus blob id comes from its
+    // content, encoded across the network's shards). Lets a run be recorded on Sui at once, its file uploaded alongside.
+    idOf: pub ? (bytes) => blobIdOf(bytes, shards) : null,
   };
+}
+
+// Walrus encodes every blob across all its shards (1000 on testnet and mainnet); the id depends on that count
+let wasmClient = null;
+export async function blobIdOf(bytes, shards = 1000) {
+  wasmClient ||= (async () => {
+    const [{ SuiGrpcClient }, { walrus: ext }] = await Promise.all([import("@mysten/sui/grpc"), import("@mysten/walrus")]);
+    // No network is used: with the shard count given, the id is computed locally
+    return new SuiGrpcClient({ network: "testnet", baseUrl: "https://fullnode.testnet.sui.io:443" }).$extend(ext());
+  })().catch((e) => { wasmClient = null; throw e; });
+  const c = await wasmClient;
+  return (await c.walrus.computeBlobMetadata({ bytes: new Uint8Array(bytes), numShards: shards })).blobId;
 }

@@ -15,13 +15,14 @@ const OUT = process.env.SHOTS || "/tmp/hd-shots"; fs.mkdirSync(OUT, { recursive:
 let failed = 0;
 const ok = (c, m) => { console.log((c ? "ok   " : "FAIL ") + m); if (!c) failed++; };
 const PKG = "0x" + "c0".repeat(32), ARCADE = "0x" + "a1".repeat(32);
-// Stand-in Walrus publisher: keeps blobs in memory
+// Stand-in Walrus publisher: keeps blobs in memory, under the blob id real Walrus would give them (from their content)
+const { blobIdOf } = await import("../server/walrus.mjs");
 const blobs = [];
 const walrusSrv = http.createServer((req, res) => {
   const chunks = []; req.on("data", (c) => chunks.push(c)); req.on("end", () => {
-    blobs.push({ url: req.url, method: req.method, body: Buffer.concat(chunks).toString() });
-    res.writeHead(200, { "content-type": "application/json" });
-    res.end(JSON.stringify({ newlyCreated: { blobObject: { blobId: "E2eBlob_" + blobs.length } } }));
+    const body = Buffer.concat(chunks), b = { url: req.url, method: req.method, body: body.toString() };
+    blobs.push(b);
+    blobIdOf(body).then((id) => { b.id = id; res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify({ newlyCreated: { blobObject: { blobId: id } } })); });
   });
 }).listen(3198);
 // Stand-in Sui mainnet: the test wallet holds Mystic Yeti #4526 and some LOFI. Yeti art is a tiny stand-in PNG.
@@ -128,6 +129,7 @@ ok((await page.locator("#goLog a").first().getAttribute("href") || "").includes(
 // Save on-chain: the server stores the run on Walrus and signs a ticket; the wallet sends set_name + submit_run
 await page.waitForSelector("#chainBtn", { state: "visible", timeout: 8000 }); await shot("06b-save-onchain");
 await page.waitForFunction(() => /Saved on Sui/.test(document.getElementById("chainBtnLabel").textContent), null, { timeout: 15000 });
+for (let i = 0; i < 100 && !(blobs[0] && blobs[0].id); i++) await new Promise((r) => setTimeout(r, 100));   // stored alongside the Sui record
 ok(blobs.length === 1 && blobs[0].method === "PUT" && /^\/v1\/blobs\?epochs=\d+$/.test(blobs[0].url), "the run record was stored on Walrus");
 const record = blobs[0] && JSON.parse(blobs[0].body).record;
 ok(record && record.player === wallet.address && record.game === "space-surf" && record.meters > 0, "the Walrus record is this run, for this wallet");
@@ -140,7 +142,7 @@ const inputs = tx ? tx.getData().inputs : [];
 const pureArg = (c, i) => { const a = c.MoveCall.arguments[i]; const inp = inputs[a.Input]; return Buffer.from(inp.Pure.bytes, "base64"); };
 let ticket = null;
 try { ticket = TicketBcs.parse(Uint8Array.from(bcs.vector(bcs.u8()).parse(pureArg(submit, 1)))); } catch (e) {}
-ok(!!ticket && ticket.player === wallet.address && ticket.arcade === ARCADE && ticket.ship === "yeti4526" && ticket.blob_id === "E2eBlob_1" && bcs.vector(bcs.u8()).parse(pureArg(submit, 2)).length === 64,
+ok(!!ticket && ticket.player === wallet.address && ticket.arcade === ARCADE && ticket.ship === "yeti4526" && ticket.blob_id === blobs[0].id && bcs.vector(bcs.u8()).parse(pureArg(submit, 2)).length === 64,
   "the ticket names this wallet, this Arcade, the pilot and the Walrus blob, with a 64-byte referee signature");
 ok(!!named && /^Smoke_/.test(bcs.string().parse(pureArg(named, 1))), "the first save also puts the pilot name on-chain");
 const hint = await page.locator("#endHint").innerText();
@@ -152,7 +154,7 @@ await page.click("#endLbBtn"); await page.waitForSelector("#lbPanel.show"); awai
 await page.waitForTimeout(800); await shot("07-ranks");
 await page.evaluate(() => document.getElementById("lbScroll").scrollTo(0, 1e5)); await page.waitForTimeout(300); await shot("07b-ranks-archive");
 const runHref = await page.locator("#lbPanel .run-link").first().getAttribute("href").catch(() => null);
-ok(runHref === "https://aggregator.example/v1/blobs/E2eBlob_1", "the pilot's Ranks entry links to their run on Walrus: " + runHref);
+ok(runHref === "https://aggregator.example/v1/blobs/" + blobs[0].id, "the pilot's Ranks entry links to their run on Walrus: " + runHref);
 const arch = await page.locator("#lbArchive").innerText();
 ok(/PAST WEEKS/.test(arch) && /Smoke_/.test(arch) && /Snapshot/.test(arch), "Ranks shows past weeks from Walrus: " + arch.replace(/\n/g, " "));
 ok(/Smoke_/.test(await page.locator("#lbList").innerText() + await page.locator("#lbPodium").innerText()), "ranks lists the pilot");

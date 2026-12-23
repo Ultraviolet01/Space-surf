@@ -509,3 +509,36 @@ test("demo runs: a guest with no wallet (a judge, the tour) flies a replayed run
   // and none at all without the run log
   assert.equal((await setup().call("POST", "/api/run/demo", {})).body.runId, null);
 });
+
+test("run log: the Sui record doesn't wait for the Walrus upload (the file's blob id is worked out first)", async () => {
+  const seed = "11".repeat(32), LOG = "0x" + "d4".repeat(32), LOGPKG = "0x" + "e5".repeat(32);
+  const { RecordBcs } = await import("../server/runlog.mjs");
+  const idOf = (bytes) => "id_" + crypto.createHash("sha256").update(bytes).digest("hex").slice(0, 16);   // a stand-in: content -> id
+  const stored = new Map(), sent = [], pending = [];
+  let release, failUpload = true;
+  const gate = new Promise((r) => { release = r; });
+  const walrus = { enabled: true, idOf: async (b) => idOf(b), url: (id) => (id ? "https://agg/v1/blobs/" + id : null),
+    async store(bytes) { await gate; if (failUpload) { failUpload = false; throw new Error("publisher busy"); } const id = idOf(bytes); stored.set(id, JSON.parse(Buffer.from(bytes).toString())); return id; } };
+  const recorder = { async submit(items) { sent.push(...items); return "Digest" + sent.length; } };
+  const env = { REFEREE_SEED: seed, RUNLOG_PACKAGE: LOGPKG, RUNLOG_OBJECT: LOG, CRON_SECRET: "cs" };
+  const { call, join, advance } = setup({ walrus, recorder, defer: (p) => pending.push(p), env });
+  const p = await join("fast-1", "Quick");
+  const { body: s } = await call("POST", "/api/run/start", { pilot: "yeti1" }, p.token);
+  advance(60_000);
+  const f = (await call("POST", "/api/run/finish", { runId: s.runId, meters: 150 }, p.token)).body;
+  await pending.shift();   // the flush: records on Sui while the upload is still hanging
+  assert.equal(sent.length, 1);
+  const planned = RecordBcs.parse(Buffer.from(sent[0].record, "hex")).blob_id;
+  assert.match(planned, /^id_/);
+  let st = (await call("GET", "/api/run/onchain?run=" + f.onchain.run)).body;
+  assert.equal(st.state, "recorded"); assert.equal(st.fileState, "uploading"); assert.equal(st.blobUrl, null);
+  // the upload fails once: the path is kept, and the cron flush stores the file later, under the id already on Sui
+  release(); while (pending.length) await pending.shift().catch(() => {});
+  assert.equal((await call("GET", "/api/run/onchain?run=" + f.onchain.run)).body.fileState, "uploading");
+  const cron = await call("GET", "/api/runlog/flush", null, "cs");
+  assert.equal(cron.body.uploaded, 1);
+  st = (await call("GET", "/api/run/onchain?run=" + f.onchain.run)).body;
+  assert.equal(st.fileState, "stored"); assert.equal(st.blobUrl, "https://agg/v1/blobs/" + planned);
+  assert.ok(stored.has(planned));
+  assert.equal(stored.get(planned).record.runId, f.onchain.run);
+});

@@ -384,17 +384,49 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
     defer(flushLog());
     return { run: full.runId, state: "queued" };
   }
-  async function storeDoc(fields) {
+  // A run's Walrus file, signed by the referee: the same fields always give the same bytes (and so the same blob id)
+  function docBytes(fields) {
     const doc = { v: 2, game: "space-surf", network: NETWORK, arcade: ARCADE || null, runLog: LOG.object || null, ...fields,
       pathFormat: fields.path ? "gzip, then 2 signed bytes per 1/60 s step: the rocket's move along x and y in hundredths (replay with public/js/sim.js)" : undefined,
       referee: referee.publicHex };
     const sig = crypto.sign(null, Buffer.from(JSON.stringify(doc)), referee.privateKey).toString("hex");
-    try { return await store_.store(Buffer.from(JSON.stringify({ record: doc, sig })), { epochs: RUN_EPOCHS, timeoutMs: 60_000 }); }
+    return Buffer.from(JSON.stringify({ record: doc, sig }));
+  }
+  const runFields = (full) => ({ ...full, finishedAt: new Date(full.finishedMs).toISOString() });
+  async function storeDoc(fields) {
+    try { return await store_.store(docBytes(fields), { epochs: RUN_EPOCHS, timeoutMs: 60_000 }); }
     catch (e) { console.error("walrus", e.message); return ""; }   // the run still counts and records, just without a blob
+  }
+  // The blob id a run's file will get, worked out before it's stored, so the Sui record needn't wait for the upload
+  // (10-20 s on testnet). "" if that can't be done here: the file is then stored first, as before.
+  async function plannedBlob(runHex, e) {
+    if (!store_.idOf || !e.full || !e.full.path) return "";
+    try {
+      const blobId = await store_.idOf(docBytes(runFields(e.full)));
+      await mutate(store, "log/" + runHex, (v) => (v.blobId ? undefined : { ...v, blobId, stored: false }), e);
+      await mutate(store, "upq", (q) => (q.includes(runHex) ? undefined : [...q, runHex].slice(-5000)), []);
+      return blobId;
+    } catch (err) { console.error("walrus id", err.message); return ""; }
+  }
+  // Stores a run's file whose blob id is already on Sui (stored: false), once. Kept on the queue until it's in.
+  const uploading = new Map();   // runHex -> its upload in progress here (asked twice, it's stored once)
+  function uploadRun(runHex) {
+    if (!uploading.has(runHex)) uploading.set(runHex, doUpload(runHex).finally(() => uploading.delete(runHex)));
+    return uploading.get(runHex);
+  }
+  async function doUpload(runHex) {
+    const e = (await store.read("log/" + runHex)).value;
+    if (!e || e.stored !== false || !e.full || !e.full.path) { await mutate(store, "upq", (q) => q.filter((x) => x !== runHex), []); return false; }
+    const got = await storeDoc(runFields(e.full));
+    if (!got) return false;
+    if (got !== e.blobId) console.error("walrus: stored as " + got + ", planned " + e.blobId);
+    await mutate(store, "log/" + runHex, (v) => ({ ...v, stored: true, full: v.full ? { ...v.full, path: null } : v.full }), e);
+    await mutate(store, "upq", (q) => q.filter((x) => x !== runHex), []);
+    return true;
   }
   // The run's Walrus record, stored once (the id is kept with the run). extra: the Arcade save's quest fields, if any
   async function runBlob(runHex, entry, extra = {}) {
-    if (entry.blobId) return entry.blobId;
+    if (entry.blobId) { if (entry.stored === false) defer(uploadRun(runHex)); return entry.blobId; }
     const blobId = await storeDoc({ ...extra, ...entry.full, finishedAt: new Date(entry.full.finishedMs).toISOString() });
     // Once the path is on Walrus the server's own copy isn't needed (only its hash is kept)
     if (blobId) await mutate(store, "log/" + runHex, (v) => (v.blobId ? undefined : { ...v, blobId, full: { ...v.full, path: null } }), entry);
@@ -417,7 +449,13 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
           const e = (await store.read("log/" + runHex)).value;
           if (e && !e.digest) batch.push({ runHex, e });
         }
-        await Promise.all(batch.map(async (b) => { if (store_.enabled && !b.e.blobId) b.e.blobId = await runBlob(b.runHex, b.e); }));
+        // The file's blob id goes in the Sui record: worked out here in about a second (the upload follows), or, if that
+        // can't be done, by storing the file first
+        await Promise.all(batch.map(async (b) => {
+          if (!store_.enabled || b.e.blobId) return;
+          b.e.blobId = (await plannedBlob(b.runHex, b.e)) || (await runBlob(b.runHex, b.e));
+          if ((await store.read("log/" + b.runHex)).value?.stored === false) defer(uploadRun(b.runHex));
+        }));
         const signed = batch.map(({ e }) => signRecord(referee, { ...e.full, log: LOG.object, blobId: e.blobId || "" }));
         const done = new Map();   // runHex -> digest ("" for a run the log already had)
         try {
@@ -434,7 +472,8 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
           }
         }
         for (const [runHex, digest] of done) {
-          await mutate(store, "log/" + runHex, (v) => ({ ...v, digest, recordedAt: now(), full: v.full ? { ...v.full, path: null } : v.full }), {});
+          // The path stays only while its file is still to be stored on Walrus
+          await mutate(store, "log/" + runHex, (v) => ({ ...v, digest, recordedAt: now(), full: v.full && v.stored !== false ? { ...v.full, path: null } : v.full }), {});
           await expire("log/" + runHex, 180 * DAY_S);   // GET /api/run/onchain answers for half a year
         }
         recorded += [...done.values()].length;
@@ -457,15 +496,22 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
     const e = (await store.read("log/" + run)).value;
     if (!e) throw new HttpError(404, "No record of that run");
     if (LOG_ON && e.digest === null && (e.tries || 0) < 8) defer(flushLog());
+    const stored = !!e.blobId && e.stored !== false;
+    if (e.stored === false && e.digest !== null && now() - (e.recordedAt || 0) > 45_000) defer(uploadRun(run));   // a stalled upload: try again
     return { run, state: !LOG_ON ? "off" : e.digest !== null ? "recorded" : (e.tries || 0) >= 8 ? "failed" : "queued",
-      digest: e.digest || null, txUrl: e.digest ? EXPLORER + "/tx/" + e.digest : null, blobId: e.blobId || null, blobUrl: store_.url(e.blobId) || null,
+      digest: e.digest || null, txUrl: e.digest ? EXPLORER + "/tx/" + e.digest : null, blobId: e.blobId || null, blobUrl: stored ? store_.url(e.blobId) : null,
+      fileState: !e.blobId ? "none" : stored ? "stored" : "uploading",
       runLog: LOG.object || null, network: NETWORK };
   }
   // Vercel Cron (daily) and anyone holding CRON_SECRET: record whatever is still queued
   async function cronFlush(req) {
     const want = env.CRON_SECRET;
     if (!want || (req.headers.get("authorization") || "") !== "Bearer " + want) throw new HttpError(401, "Not allowed");
-    return flushLog();
+    const r = await flushLog();
+    // and store any run file that is still waiting (its blob id is on Sui already)
+    let uploaded = 0;
+    for (const runHex of ((await store.read("upq")).value || []).slice(0, 20)) if (await uploadRun(runHex)) uploaded++;
+    return { ...r, uploaded };
   }
 
   // Puts a run on a weekly board if it beats the pilot's best there; returns the board
