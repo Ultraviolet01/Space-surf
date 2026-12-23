@@ -622,6 +622,7 @@
       if (S.token) play(); else playGuest();
     });
     $("tourCup").onclick = go(() => { setMode("prize"); practiceCup(); });
+    $("tourQuests").onclick = go(() => openQuests());
     $("tourRanks").onclick = go(() => openLeaderboard("free"));
     $("tourPrize").onclick = go(() => openPrize());
     $("tourHow").onclick = go(() => openHow());

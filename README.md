@@ -26,6 +26,7 @@ Open **https://space-surf.vercel.app** (or `/?judge`). The tour card pops up as 
 who isn't flying their own Yeti; every step works without a wallet:
 
 1. **Fly now**: a guest run, with quests, the daily streak and streak lives (kept on this device, not ranked).
+   Then **Quests, streak and badges** shows them: today's quests, the streak road, banked lives and badges.
 2. **Fly a Mystic Yeti**: a one-off test flight on a one-of-one showcase Yeti (real Yeti, real art). Back home, the
    rocket's rider is Lofi again. The game itself is for Mystic Yeti holders: a connected wallet without one can't play.
 3. **Try the Cup**: a free practice run under the weekly LOFI Cup's rules (no streak lives, no quests), not counted.

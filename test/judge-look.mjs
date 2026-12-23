@@ -40,9 +40,16 @@ await page.evaluate(() => document.getElementById("pauseEnd").click());   // end
 await toGameOver();
 ok(/Guest run: not ranked/.test(await page.$eval("#goRank", (e) => e.innerText)), "game over says the guest run isn't ranked");
 await page.screenshot({ path: OUT + "/judge-over.png" });
-// Tour step 3: a free Cup practice run
+// Tour step 4: a free Cup practice run
 await page.click("#endHomeBtn"); await page.waitForTimeout(500);
 ok((await page.$$(".pilot-card")).length === 0 && /LOFI/.test(await page.$eval("#pilotBlurb", (e) => e.innerText)), "back home after the test flight: Lofi is back in the seat");
+// Tour step 2: quests, streak and badges, no wallet
+await page.click("#tourBtn"); await page.click("#tourQuests"); await page.waitForSelector("#questPanel.show", { timeout: 5000 });
+ok(/streak/i.test(await page.locator("#questPanel").innerText()), "the tour opens quests, the streak and badges without a wallet");
+await page.screenshot({ path: OUT + "/judge-quests.png" });
+await page.keyboard.press("Escape"); await page.waitForTimeout(300);
+if (await page.locator("#questPanel.show").count()) await page.click("#questPanel .back, #questBack, #questPanel [id$=Back]");
+await page.waitForSelector("#menuPanel.show", { timeout: 5000 });
 await page.click("#tourBtn"); await page.click("#tourCup");
 await page.waitForFunction(() => /CUP PRACTICE/.test(document.getElementById("msg").innerText), null, { timeout: 15000 });
 await page.keyboard.press("Space"); await page.waitForTimeout(1500);
