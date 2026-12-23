@@ -783,7 +783,7 @@
     function steer(dt) {
       const ss = steerScale();
       const step = STEER_ACCEL * ss * dt;
-      let x = player.position.x, y = player.position.y;
+      let x = sim.state.x, y = sim.state.y;   // from where the rocket really is (the drawn rocket lags a fraction of a step)
       if (steerMode === "keys") {
         // Keyboard: move while a key is held, stay put when released
         const tx = ((keys.ArrowRight || keys.KeyD ? 1 : 0) - (keys.ArrowLeft || keys.KeyA ? 1 : 0)) * STEER_SPEED * ss;
@@ -815,15 +815,28 @@
     }
     // The run advances in fixed steps of 1/60 s, however fast the screen draws: each step takes the steering, moves the
     // rocket (within what it can really do), records it, and lets the simulation do the rest
+    //
+    // Smoothness on fast screens (120 Hz, 144 Hz...): things are drawn between the last two steps, at how far the clock
+    // is from one step to the next (alpha), so movement updates every frame. Only the drawing blends: the simulation,
+    // the recorded path and the referee's replay are untouched.
+    let alpha = 1;
+    const lerp = (p, c) => (p === undefined ? c : p + (c - p) * alpha);
     function flySteps(dt) {
-      acc += dt;
+      acc += Math.min(dt, 0.25);   // after a long stall (a background tab), don't race through seconds of steps at once
       while (acc >= DT && state === "playing") {
         acc -= DT;
+        // Where everything was before this step, to draw in between
+        const st = sim.state;
+        st.px = st.x; st.py = st.y;
+        for (const ob of st.obstacles) { ob.px = ob.x; ob.py = ob.y; ob.pz = ob.z; }
+        for (const it of st.items) { it.px = it.x; it.py = it.y; it.pz = it.z; }
         const want = steer(DT), q = sim.legal(want.x, want.y);
         rec.push(q.qx, q.qy);
-        player.position.x = q.qx / Sim.Q; player.position.y = q.qy / Sim.Q;
         handle(sim.step(q.qx, q.qy) || []);
       }
+      alpha = state === "playing" ? acc / DT : 1;
+      player.position.x = lerp(sim.state.px, sim.state.x);
+      player.position.y = lerp(sim.state.py, sim.state.y);
     }
     // What happened in the simulation, shown and heard
     function handle(events) {
@@ -857,7 +870,7 @@
       if (playing) flySteps(dt);
       const flying = state === "playing" && !!sim;
       const speed = state === "dead" ? 0 : (flying ? sim.speed() : G.baseSpeed * 0.3);
-      pickups.update(dt, speed);
+      pickups.update(dt, speed, flying ? alpha : 1);
       const dashing = flying && sim.dashing();
       document.body.classList.toggle("dashing", dashing);
       document.body.classList.toggle("slowmo", flying && sim.slowed());
@@ -938,7 +951,7 @@
         for (const ob of sim.state.obstacles) {
           const m = obMeshes.get(ob.id);
           if (!m) continue;
-          m.position.set(ob.x, ob.y, ob.z);
+          m.position.set(lerp(ob.px, ob.x), lerp(ob.py, ob.y), lerp(ob.pz, ob.z));
           m.rotation.x += m.userData.spin.x * dt; m.rotation.y += m.userData.spin.y * dt; m.rotation.z += m.userData.spin.z * dt;
           if (radar) {
             if (!m.userData.ghost) { m.userData.ghost = new THREE.Mesh(m.geometry, radarMat); m.add(m.userData.ghost); }
@@ -1030,7 +1043,7 @@
       pause, resume, endRun, celebrate, stopCelebrate,
       get paused() { return paused; },
       // Test hooks, used by the automated browser tests only
-      _debug: { camera, rider, look: () => look, trailLive: () => Array.from(trailLife).filter(l => l > 0).length, extras, gates: () => gates, player, pickups,
+      _debug: { renderer, scene, camera, rider, look: () => look, trailLive: () => Array.from(trailLife).filter(l => l > 0).length, extras, gates: () => gates, player, pickups,
         sim: () => sim, path: () => (rec ? Array.from(rec.bytes()) : null), runTime: () => (sim ? sim.state.t : 0), speed: () => (state === "playing" && sim ? sim.speed() : 0), newBestShown: () => newBestShown,
         setMeters(m) { if (sim) sim.state.distance = m * G.unitsPerMeter; } },
     };

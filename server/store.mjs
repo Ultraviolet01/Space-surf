@@ -4,19 +4,23 @@
 // Redis (Upstash, from the Vercel Marketplace) in production, shared by every function instance; a Map for local runs and tests.
 // Every key starts with "spacesurf:", so the game never reads or writes another app's keys in a shared database.
 
-export function memoryStore() {
-  const m = new Map(); // key -> { value, etag }
+//   expire(key, seconds)      -> the key is deleted that long from now (writes keep it, as Redis KEEPTTL does)
+export function memoryStore({ now = Date.now } = {}) {
+  const m = new Map(); // key -> { value, etag, exp }
   let n = 0;
+  const get = (key) => { const e = m.get(key); if (e && e.exp && e.exp <= now()) { m.delete(key); return undefined; } return e; };
   return {
-    async read(key) { const e = m.get(key); return e ? { value: structuredClone(e.value), etag: e.etag } : { value: null, etag: null }; },
-    async create(key, value) { if (m.has(key)) return false; m.set(key, { value: structuredClone(value), etag: String(++n) }); return true; },
+    async read(key) { const e = get(key); return e ? { value: structuredClone(e.value), etag: e.etag } : { value: null, etag: null }; },
+    async create(key, value) { if (get(key)) return false; m.set(key, { value: structuredClone(value), etag: String(++n) }); return true; },
     async update(key, value, etag) {
-      const e = m.get(key);
+      const e = get(key);
       if (!e || e.etag !== etag) return false;
-      m.set(key, { value: structuredClone(value), etag: String(++n) });
+      m.set(key, { value: structuredClone(value), etag: String(++n), exp: e.exp });
       return true;
     },
-    async put(key, value) { m.set(key, { value: structuredClone(value), etag: String(++n) }); },
+    async put(key, value) { const e = get(key); m.set(key, { value: structuredClone(value), etag: String(++n), exp: e && e.exp }); },
+    async expire(key, seconds) { const e = get(key); if (e) e.exp = now() + seconds * 1000; },
+    size: () => m.size,
   };
 }
 
@@ -26,7 +30,7 @@ export function memoryStore() {
 const CAS = `local cur = redis.call('GET', KEYS[1])
 if not cur then return 0 end
 if cjson.decode(cur)['e'] ~= ARGV[1] then return 0 end
-redis.call('SET', KEYS[1], ARGV[2])
+redis.call('SET', KEYS[1], ARGV[2], 'KEEPTTL')
 return 1`;
 
 export function redisStore({ url, token, prefix = "spacesurf:", fetchImpl = fetch } = {}) {
@@ -50,7 +54,8 @@ export function redisStore({ url, token, prefix = "spacesurf:", fetchImpl = fetc
     },
     async create(key, value) { return (await cmd("SET", k(key), wrap(value).text, "NX")) === "OK"; },
     async update(key, value, etag) { return (await cmd("EVAL", CAS, "1", k(key), String(etag), wrap(value).text)) === 1; },
-    async put(key, value) { await cmd("SET", k(key), wrap(value).text); },
+    async put(key, value) { await cmd("SET", k(key), wrap(value).text, "KEEPTTL"); },
+    async expire(key, seconds) { await cmd("EXPIRE", k(key), String(Math.max(1, Math.floor(seconds)))); },
   };
 }
 

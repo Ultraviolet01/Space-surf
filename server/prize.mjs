@@ -40,6 +40,7 @@ export function prizePool({ client, poolId, packageId, ttlMs = 30_000, now = Dat
     if (c && now() - c.at < ttlMs) return c.value;
     const value = await fn();
     cache.set(key, { at: now(), value });
+    if (cache.size > 64) cache.delete(cache.keys().next().value);   // one entry per week asked about: keep it small
     return value;
   };
   const field = async (parentId, type, bytes) => {

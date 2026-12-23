@@ -11,6 +11,7 @@ import Sim from "../public/js/sim.js";
 import zlib from "node:zlib";
 import Quests from "../public/js/quests.js";
 import { mutate } from "./store.mjs";
+const DAY_S = 86_400;
 import { lofi as makeLofi, YETI_IMAGE } from "./lofi.mjs";
 import { prizePool as makePrize, splitPrize, formatUnits, LOFI_COIN, LOFI_DECIMALS } from "./prize.mjs";
 
@@ -99,6 +100,10 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
   const body = async (req) => { try { return await req.json(); } catch { throw new HttpError(400, "Send JSON"); } };
 
   const pilotKey = (id) => "pilot/" + id;
+  // Keys that only matter for a while get an expiry, so the database doesn't grow with every run forever
+  const expire = (key, seconds) => (store.expire ? store.expire(key, seconds).catch((e) => console.error("expire", e.message)) : null);
+  // "This run was already submitted": needed only while its run token is still valid
+  const claimRun = async (runKey) => { if (!(await store.create(runKey, 1))) return false; await expire(runKey, RUN_TTL / 1000 + 3600); return true; };
   // Weekly Ranks, one per mode (weeks start Monday 00:00 UTC)
   const weekKey = (mode, w) => (mode === "prize" ? "wprize/" : "wfree/") + w;
   const WEEK_GRACE = 15 * 60_000;   // a run paid just before Monday 00:00 UTC still counts for the week it was paid in
@@ -273,8 +278,12 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
     const day = Quests.dayNumber(now());
     const ip = (req.headers.get("x-forwarded-for") || "").split(",")[0].trim() || "local";
     const ipKey = "demoip/" + day + "/" + crypto.createHash("sha256").update(secret + ip).digest("hex").slice(0, 20);
-    if ((await mutate(store, ipKey, (n) => n + 1, 0)) > DEMO_PER_IP) return { runId: null, reason: "limit" };
-    if ((await mutate(store, "demoday/" + day, (n) => n + 1, 0)) > DEMO_DAILY) return { runId: null, reason: "limit" };
+    const mine = await mutate(store, ipKey, (n) => n + 1, 0);
+    if (mine === 1) await expire(ipKey, 2 * DAY_S);
+    if (mine > DEMO_PER_IP) return { runId: null, reason: "limit" };
+    const all = await mutate(store, "demoday/" + day, (n) => n + 1, 0);
+    if (all === 1) await expire("demoday/" + day, 2 * DAY_S);
+    if (all > DEMO_DAILY) return { runId: null, reason: "limit" };
     const seed = crypto.randomBytes(16).toString("hex");
     const pilot = typeof b.pilot === "string" && /^[a-z0-9_-]{1,24}$/i.test(b.pilot) ? b.pilot : "lofi";
     const bank = Math.max(0, Math.min(9, Math.floor(Number(b.bankLives) || 0)));
@@ -283,7 +292,7 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
   }
   async function finishDemo(b, r) {
     const runKey = "done/" + crypto.createHash("sha256").update(b.runId).digest("hex").slice(0, 32);
-    if (!(await store.create(runKey, 1))) throw new HttpError(409, "This run was already submitted");
+    if (!(await claimRun(runKey))) throw new HttpError(409, "This run was already submitted");
     const flown = replayPath(r, b);
     if (flown.reason) return { status: "rejected", mode: "demo", reason: flown.reason, meters: 0 };
     const { rp, path } = flown;
@@ -305,7 +314,7 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
     if (!r) throw new HttpError(404, "Run session not found or expired");
     if (r.id !== id) throw new HttpError(403, "This run belongs to another pilot");
     const runKey = "done/" + crypto.createHash("sha256").update(runId).digest("hex").slice(0, 32);
-    if (!(await store.create(runKey, 1))) throw new HttpError(409, "This run was already submitted");
+    if (!(await claimRun(runKey))) throw new HttpError(409, "This run was already submitted");
     const reject = (reason) => ({ status: "rejected", reason, meters: 0 });
     const flown = replayPath(r, b);
     if (flown.reason) return reject(flown.reason);
@@ -370,7 +379,7 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
   async function keepRun(full) {
     if (!LOG_ON && !ON_CHAIN) return null;
     await store.put("log/" + full.runId, { full, blobId: null, digest: null, tries: 0 });
-    if (!LOG_ON) return null;
+    if (!LOG_ON) { await expire("log/" + full.runId, 7 * DAY_S); return null; }
     await mutate(store, "logq", (q) => [...q, full.runId].slice(-5000), []);
     defer(flushLog());
     return { run: full.runId, state: "queued" };
@@ -424,7 +433,10 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
             }
           }
         }
-        for (const [runHex, digest] of done) await mutate(store, "log/" + runHex, (v) => ({ ...v, digest, recordedAt: now() }), {});
+        for (const [runHex, digest] of done) {
+          await mutate(store, "log/" + runHex, (v) => ({ ...v, digest, recordedAt: now(), full: v.full ? { ...v.full, path: null } : v.full }), {});
+          await expire("log/" + runHex, 180 * DAY_S);   // GET /api/run/onchain answers for half a year
+        }
         recorded += [...done.values()].length;
         // Off the queue: recorded runs, and runs that failed 8 times (kept, with their error, for a look by hand)
         const drop = new Set([...done.keys()]);

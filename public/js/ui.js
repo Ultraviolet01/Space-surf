@@ -760,10 +760,14 @@
   // so anyone can see a run land on-chain. Take-off waits for the seed at most 3 s; without it the run just flies.
   async function requestDemo(req) {
     S.demoId = null;
-    let conf;
-    try { conf = await getConf(); } catch (e) { return; }
-    if (!conf || !conf.runLog || req !== S.sessionReq) return;
+    // Pending from the very start (before the config is even read), so Play again can't take off without the seed
     S.sessionPending = true;
+    let conf = null;
+    try { conf = await getConf(); } catch (e) { /* no server: the run just flies */ }
+    if (!conf || !conf.runLog || req !== S.sessionReq) {
+      if (req === S.sessionReq) { S.sessionPending = false; autoStartIfWaiting(); }
+      return;
+    }
     try {
       const r = await Promise.race([apiCall("/run/demo", { pilot: S.pilot, bankLives: S.bankLives || 0, mode: S.runMode }, S.token),
         new Promise(res => setTimeout(() => res(null), 3000))]);

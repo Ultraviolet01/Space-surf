@@ -344,11 +344,13 @@
     }
 
     // Every frame: put each sprite where the simulation has its item, animate, fade missed ones out
-    function update(dt, speed) {
+    // alpha: how far the clock is between the last two simulation steps (drawn in between, for smoothness)
+    function update(dt, speed, alpha = 1) {
       const now = performance.now() / 1000;
+      const lerp = (p, c) => (p === undefined ? c : p + (c - p) * alpha);
       views.forEach(v => {
-        const s = v.sprite.position;
-        s.set(v.it.x, v.it.y, v.it.z);
+        const s = v.sprite.position, it = v.it;
+        s.set(lerp(it.px, it.x), lerp(it.py, it.y), lerp(it.pz, it.z));
         animate(v, now);
         // Once a missed pickup is past the rocket it fades out, so it doesn't flare up as it passes the camera
         if (!v.it.homing) {
