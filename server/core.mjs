@@ -228,9 +228,68 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
     return {};   // the run time is checked against the ticket's start time, which can only be earlier than take-off
   }
 
+  // The replay referee: the run is flown again here, from its seed and the rocket's recorded path, through the game's
+  // own rules (public/js/sim.js). Distance, near misses, pickups and lives all come from this replay; what the game
+  // reports is only compared with it. Returns { rp, path } or { reason }.
+  function replayPath(r, b) {
+    if (!r.sd) return { reason: "This run started on an older version of the game. Refresh and fly again" };
+    let path;
+    try {
+      if (typeof b.path !== "string" || b.path.length > MAX_PATH) throw new Error("size");
+      path = Buffer.from(b.path, "base64");
+      if (b.z) path = zlib.gunzipSync(path, { maxOutputLength: Sim.MAX_STEPS * 2 });
+    } catch { return { reason: "The run's path is missing or unreadable" }; }
+    const rp = replay(r.sd, r.bk || 0, new Uint8Array(path.buffer, path.byteOffset, path.length));
+    if (!rp.ok) return { reason: rp.reason };
+    if (rp.durationMs > now() - r.t0 + CLOCK_SLACK) return { reason: "The run is longer than the time since it started" };
+    if (rp.extraSteps > 1) return { reason: "The replay crashed before the run ended (step " + rp.steps + "): the run doesn't match its world" };
+    return { rp, path };
+  }
+  const fullRecord = (runHex, { player, mode, week, name, ship, points, rp, path, bk }) => {
+    const gz = zlib.gzipSync(path).toString("base64");
+    return { runId: runHex, player, mode, week, name, ship, meters: rp.meters, nearMisses: rp.nearMisses, points, durationMs: rp.durationMs, steps: rp.steps,
+      stardust: rp.stardust, powerups: rp.powerups, horns: rp.horns, livesUsed: rp.livesUsed, bankLives: bk || 0, bankLivesUsed: rp.bankLivesUsed, seed: rp.seed,
+      pathHash: crypto.createHash("sha256").update(path).digest("hex"), path: gz.length <= 900_000 ? gz : null, finishedMs: now() };
+  };
+
+  // ---- demo runs: guests, judges, the tour, Cup practice and test flights ----
+  // Not ranked and not in the Cup, but flown from a server seed, replayed by the referee and recorded in the run log
+  // (as demo runs), so anyone can see a run land on Sui and Walrus without a wallet. Capped per day, as the server pays.
+  const DEMO_DAILY = Number(env.DEMO_RUNS_PER_DAY || 300), DEMO_PER_IP = Number(env.DEMO_RUNS_PER_IP || 30);
+  async function startDemo(req) {
+    if (!LOG_ON) return { runId: null, reason: "off" };
+    const id = who(req);
+    const b = await body(req).catch(() => ({}));
+    const day = Quests.dayNumber(now());
+    const ip = (req.headers.get("x-forwarded-for") || "").split(",")[0].trim() || "local";
+    const ipKey = "demoip/" + day + "/" + crypto.createHash("sha256").update(secret + ip).digest("hex").slice(0, 20);
+    if ((await mutate(store, ipKey, (n) => n + 1, 0)) > DEMO_PER_IP) return { runId: null, reason: "limit" };
+    if ((await mutate(store, "demoday/" + day, (n) => n + 1, 0)) > DEMO_DAILY) return { runId: null, reason: "limit" };
+    const seed = crypto.randomBytes(16).toString("hex");
+    const pilot = typeof b.pilot === "string" && /^[a-z0-9_-]{1,24}$/i.test(b.pilot) ? b.pilot : "lofi";
+    const bank = Math.max(0, Math.min(9, Math.floor(Number(b.bankLives) || 0)));
+    const runId = sign({ k: "demo", id: id || null, p: pilot, t0: now(), exp: now() + RUN_TTL, sd: seed, bk: bank, m: b.mode === "prize" ? "prize" : "free" });
+    return { runId, seed, bankLives: bank, demo: true };
+  }
+  async function finishDemo(b, r) {
+    const runKey = "done/" + crypto.createHash("sha256").update(b.runId).digest("hex").slice(0, 32);
+    if (!(await store.create(runKey, 1))) throw new HttpError(409, "This run was already submitted");
+    const flown = replayPath(r, b);
+    if (flown.reason) return { status: "rejected", mode: "demo", reason: flown.reason, meters: 0 };
+    const { rp, path } = flown;
+    rp.seed = r.sd;
+    const points = Traits.computeScore(rp.meters, rp.nearMisses);
+    const name = r.id ? ((await store.read(pilotKey(r.id))).value?.name || "Guest") : "Guest";
+    const onchain = await keepRun(fullRecord(runKey.slice(5), { player: r.id || "0x0", mode: "demo", week: Quests.weekNumber(now()), name, ship: r.p, points, rp, path, bk: r.bk }));
+    return { status: "validated", mode: "demo", meters: rp.meters, points, nearMisses: rp.nearMisses, onchain };
+  }
+
   async function finishRun(req) {
+    const b0 = await body(req);
+    const demo = open(b0 && b0.runId, "demo");
+    if (demo) return finishDemo(b0, demo);
     const id = needPilot(req);
-    const b = await body(req);
+    const b = b0;
     const { runId } = b;
     const r = open(runId, "run");
     if (!r) throw new HttpError(404, "Run session not found or expired");
@@ -238,20 +297,9 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
     const runKey = "done/" + crypto.createHash("sha256").update(runId).digest("hex").slice(0, 32);
     if (!(await store.create(runKey, 1))) throw new HttpError(409, "This run was already submitted");
     const reject = (reason) => ({ status: "rejected", reason, meters: 0 });
-    // The replay referee: the run is flown again here, from its seed and the rocket's recorded path, through the
-    // game's own rules (public/js/sim.js). Distance, near misses, pickups and lives all come from this replay;
-    // what the game reports is only compared with it.
-    if (!r.sd) return reject("This run started on an older version of the game. Refresh and fly again");
-    let path;
-    try {
-      if (typeof b.path !== "string" || b.path.length > MAX_PATH) throw new Error("size");
-      path = Buffer.from(b.path, "base64");
-      if (b.z) path = zlib.gunzipSync(path, { maxOutputLength: Sim.MAX_STEPS * 2 });
-    } catch { return reject("The run's path is missing or unreadable"); }
-    const rp = replay(r.sd, r.bk || 0, new Uint8Array(path.buffer, path.byteOffset, path.length));
-    if (!rp.ok) return reject(rp.reason);
-    if (rp.durationMs > now() - r.t0 + CLOCK_SLACK) return reject("The run is longer than the time since it started");
-    if (rp.extraSteps > 1) return reject("The replay crashed before the run ended (step " + rp.steps + "): the run doesn't match its world");
+    const flown = replayPath(r, b);
+    if (flown.reason) return reject(flown.reason);
+    const { rp, path } = flown;
     const meters = rp.meters, durationMs = rp.durationMs;
     if (Number.isInteger(b.meters) && b.meters !== meters) console.warn("replay", id.slice(0, 10), "game said", b.meters, "m, replay", meters, "m");
     // Quests, badges, the streak and streak lives are kept per pilot account, so they follow the player to any device
@@ -262,12 +310,9 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
     const runHex = runKey.slice(5);
     // The run's full record: kept for Walrus (with its seed and path, so anyone can replay it) and the on-chain run log
     const name = (await store.read(pilotKey(id))).value?.name || "Pilot";
-    const gz = zlib.gzipSync(path).toString("base64");
-    const full = { runId: runHex, player: id, mode: r.m === "prize" ? "prize" : "free", week: r.m === "prize" ? r.w : Quests.weekNumber(now()), name, ship: r.p,
-      meters, nearMisses: run.nearMisses, points, durationMs, steps: rp.steps, stardust: run.stardust, powerups: run.powerups, horns: run.horns,
-      livesUsed: run.livesUsed, bankLives: r.bk || 0, bankLivesUsed: run.bankLivesUsed, seed: r.sd, pathHash: crypto.createHash("sha256").update(path).digest("hex"),
-      path: gz.length <= 900_000 ? gz : null, finishedMs: now() };
-    const onchain = await keepRun(full);
+    rp.seed = r.sd;
+    const onchain = await keepRun(fullRecord(runHex, { player: id, mode: r.m === "prize" ? "prize" : "free", week: r.m === "prize" ? r.w : Quests.weekNumber(now()),
+      name, ship: r.p, points, rp, path, bk: r.bk }));
     if (r.m === "prize") return { ...(await finishPrizeRun(id, r, runKey, run, points)), onchain };
     let earned = null;
     const qrec = await mutate(store, questKey(id), (v) => {
@@ -622,6 +667,7 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
     "POST /api/run/start": startRun,
     "POST /api/run/fly": flyRun,
     "POST /api/run/finish": finishRun,
+    "POST /api/run/demo": startDemo,
     "POST /api/run/seal": sealRun,
     "GET /api/run/onchain": runOnchain,
     "GET /api/runlog/flush": cronFlush,

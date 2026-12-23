@@ -104,6 +104,12 @@ Every ranked run, Cruise and Cup, is recorded on Sui by the server, with no wall
    counts, and emits a `RunRecorded` event per run. Gas is paid by the referee's own Sui address (the same key).
 4. The card then links **Recorded on Sui ↗** (the transaction) and **replay file on Walrus ↗**.
 
+**Judges and guests too.** A run without a wallet (a guest, a judge on the tour, Cup practice, a test flight) gets a
+seed from the server as well (`POST /api/run/demo`), is replayed the same way, and is recorded in the run log as a
+**demo** run (mode 2, player `0x0` when no wallet is connected): not on the Ranks or in the Cup, but on Sui and Walrus,
+so anyone can watch a run land on-chain without a wallet. The server pays for these, so they are capped per visitor
+and per day (`DEMO_RUNS_PER_IP`, default 30; `DEMO_RUNS_PER_DAY`, default 300).
+
 Anyone can check a run without trusting the server: `node scripts/verify-run.mjs <blob id>` downloads the record,
 checks the signature and the path's hash, and replays the run through the game's own rules.
 

@@ -7,6 +7,7 @@ const LOG = "0x" + "a1".repeat(32), P = "0x" + "c3".repeat(32);
 const base = { log: LOG, player: P, name: "Orbit", ship: "yeti4526", meters: 812, nearMisses: 3, points: 962, durationMs: 41000, steps: 2460, stardust: 40, livesUsed: 1, seed: "0123456789abcdef0123456789abcdef", pathHash: "ab".repeat(32), blobId: "blobXYZ", finishedMs: 1798040000000 };
 const a = signRecord(ref, { ...base, runId: "aa".repeat(16), mode: "free" });
 const b = signRecord(ref, { ...base, runId: "bb".repeat(16), mode: "prize", week: 2971, meters: 300, points: 300 });
+const demo = signRecord(ref, { ...base, runId: "ee".repeat(16), mode: "demo", player: "0x0", name: "Guest" });
 const other = signRecord(ref, { ...base, runId: "cc".repeat(16), mode: "free", log: "0x" + "ee".repeat(32) });
 const bad = signRecord(refereeFromSeed("22".repeat(32)), { ...base, runId: "dd".repeat(16), mode: "free" });
 const h = (s) => "x\"" + s + "\"";
@@ -21,6 +22,8 @@ public fun cruise(): vector<u8> { ${h(a.record)} }
 public fun cruise_sig(): vector<u8> { ${h(a.sig)} }
 public fun cup(): vector<u8> { ${h(b.record)} }
 public fun cup_sig(): vector<u8> { ${h(b.sig)} }
+public fun demo(): vector<u8> { ${h(demo.record)} }
+public fun demo_sig(): vector<u8> { ${h(demo.sig)} }
 public fun other_log(): vector<u8> { ${h(other.record)} }
 public fun other_log_sig(): vector<u8> { ${h(other.sig)} }
 public fun forged(): vector<u8> { ${h(bad.record)} }

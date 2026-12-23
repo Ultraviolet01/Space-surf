@@ -478,3 +478,32 @@ test("run log: every ranked run, Cruise and Cup, is stored on Walrus with its se
   // the cron flush needs the secret
   assert.equal((await call("GET", "/api/runlog/flush")).status, 401);
 });
+
+test("demo runs: a guest with no wallet (a judge, the tour) flies a replayed run that's recorded on Sui as a demo, off the Ranks", async () => {
+  const { RecordBcs } = await import("../server/runlog.mjs");
+  const sent = [], pending = [];
+  const recorder = { async submit(items) { sent.push(...items); return "DemoDigest"; } };
+  const env = { REFEREE_SEED: "11".repeat(32), RUNLOG_PACKAGE: "0x" + "e5".repeat(32), RUNLOG_OBJECT: "0x" + "d4".repeat(32), DEMO_RUNS_PER_IP: "3" };
+  const { call, advance } = setup({ recorder, defer: (p) => pending.push(p), walrus: { enabled: false, store: async () => "", url: () => null }, env });
+  const d = (await call("POST", "/api/run/demo", { pilot: "lofi", bankLives: 50 })).body;   // no token
+  assert.match(d.seed, /^[0-9a-f]{32}$/); assert.equal(d.bankLives, 9);   // device lives, capped
+  advance(60_000);
+  const f = (await call("POST", "/api/run/finish", { runId: d.runId, meters: 150 })).body;
+  assert.equal(f.status, "validated"); assert.equal(f.mode, "demo"); assert.equal(f.onchain.state, "queued");
+  while (pending.length) await pending.shift();
+  const rec = RecordBcs.parse(Buffer.from(sent[0].record, "hex"));
+  assert.equal(rec.mode, 2); assert.equal(rec.name, "Guest"); assert.equal(rec.player, "0x" + "0".repeat(64)); assert.equal(rec.meters, String(f.meters));
+  assert.equal((await call("GET", "/api/run/onchain?run=" + f.onchain.run)).body.state, "recorded");
+  assert.equal((await call("POST", "/api/run/finish", { runId: d.runId, meters: 150 })).status, 409);   // once
+  assert.equal((await call("GET", "/api/leaderboard")).body.entries.length, 0);   // not ranked
+  // a forged demo path is refused like any other
+  const d2 = (await call("POST", "/api/run/demo", {})).body;
+  advance(5000);
+  const bad = (await call("POST", "/api/run/finish", { runId: d2.runId, path: Buffer.from(new Int8Array([0, 0, 120, 0]).buffer).toString("base64") })).body;
+  assert.equal(bad.status, "rejected");
+  // the server pays for these, so there's a daily cap per visitor
+  await call("POST", "/api/run/demo", {});
+  assert.equal((await call("POST", "/api/run/demo", {})).body.runId, null);
+  // and none at all without the run log
+  assert.equal((await setup().call("POST", "/api/run/demo", {})).body.runId, null);
+});

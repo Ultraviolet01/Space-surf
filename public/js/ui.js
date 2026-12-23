@@ -721,6 +721,7 @@
     if (unranked) {
       S.runStatus = { text: unranked, kind: "" };
       renderReady();
+      requestDemo(req);
       autoStartIfWaiting();
       return;
     }
@@ -751,6 +752,26 @@
     autoStartIfWaiting();
   }
 
+  // Unranked runs (guests and judges with no wallet, the tour, Cup practice, test flights) are still flown from a
+  // server seed when the run log is on: the server replays them and records them on Sui as demo runs (not ranked),
+  // so anyone can see a run land on-chain. Take-off waits for the seed at most 3 s; without it the run just flies.
+  async function requestDemo(req) {
+    S.demoId = null;
+    let conf;
+    try { conf = await getConf(); } catch (e) { return; }
+    if (!conf || !conf.runLog || req !== S.sessionReq) return;
+    S.sessionPending = true;
+    try {
+      const r = await Promise.race([apiCall("/run/demo", { pilot: S.pilot, bankLives: S.bankLives || 0, mode: S.runMode }, S.token),
+        new Promise(res => setTimeout(() => res(null), 3000))]);
+      if (req === S.sessionReq && r && r.runId && game.state === "ready" && S.startedReq !== req) {
+        game.configure({ seed: r.seed, bankLives: r.bankLives });
+        S.demoId = r.runId;
+      }
+    } catch (e) { /* the run flies anyway, just not recorded */ }
+    finally { if (req === S.sessionReq) { S.sessionPending = false; autoStartIfWaiting(); } }
+  }
+
   function onStart() {
     setFlying(true);
     showEndBar(false);
@@ -764,6 +785,7 @@
     // The run's Ranks session. On a phone the player often taps to fly before the server has answered;
     // then the run waits for that answer (activeWait) and submits with it at the end, instead of being lost.
     S.activeRunId = S.runId;
+    S.activeDemo = S.demoId; S.demoId = null;
     S.activeWait = !S.runId && S.sessionWait && S.sessionWait.req === S.sessionReq ? S.sessionWait.promise : null;
     S.startedReq = S.sessionReq;
     S.runId = null;
@@ -808,6 +830,10 @@
         : !yetiNum(S.pilot) ? (S.yetis.length ? "Flying with Lofi: not ranked. Pick one of your Yetis to get on the Ranks" : "Lofi run: not ranked. The Ranks are for Mystic Yeti holders")
         : isDemo(S.pilot) ? "Showcase Yeti: test flights aren't ranked"
         : S.name ? "Not on the Ranks: this run wasn't registered" : "Not ranked: set a pilot name on the home screen to join the Ranks", ""]);
+      // A demo run: replayed by the server and recorded on Sui all the same
+      const demoId = S.activeDemo;
+      if (demoId) packPath(result.path).then(p => apiCall("/run/finish", { runId: demoId, path: p.data, z: p.z, meters: result.meters }, null))
+        .then(r => { if (live() && r.status === "validated") trackOnchain(r.onchain); }).catch(() => null);
       return;
     }
     goStatus(["Sending to the Ranks...", "wait"]);

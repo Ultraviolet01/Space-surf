@@ -4,7 +4,12 @@ import { createRequire } from "node:module";
 import { startDev } from "../server/dev.mjs";
 const { chromium } = createRequire(import.meta.url)("playwright-core");
 const OUT = process.env.OUT || "/tmp";
-const server = await startDev({ port: 3197, lofi: { holdings: async () => ({ yetis: [], lofi: 0, tier: null }) }, env: { SUI_NETWORK: "testnet" } });
+// With the run log on (a stand-in for Sui and Walrus here), a judge's runs are recorded on-chain as demo runs
+const logged = [], blobs = [];
+const recorder = { async submit(items) { logged.push(...items); return "JudgeRunDigest" + logged.length; } };
+const walrus = { enabled: true, async store(b) { blobs.push(b); return "JudgeBlob" + blobs.length; }, url: (id) => (id ? "https://aggregator.example/v1/blobs/" + id : null) };
+const server = await startDev({ port: 3197, recorder, walrus, lofi: { holdings: async () => ({ yetis: [], lofi: 0, tier: null }) },
+  env: { SUI_NETWORK: "testnet", REFEREE_SEED: "11".repeat(32), RUNLOG_PACKAGE: "0x" + "e5".repeat(32), RUNLOG_OBJECT: "0x" + "d4".repeat(32) } });
 const browser = await chromium.launch({ executablePath: process.env.CHROME || undefined, args: ["--use-gl=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
 let failed = 0;
 const ok = (c, m) => { console.log((c ? "ok   " : "FAIL ") + m); if (!c) failed++; };
@@ -39,6 +44,9 @@ await page.screenshot({ path: OUT + "/judge-flying.png" });
 await page.evaluate(() => document.getElementById("pauseEnd").click());   // ends the run (or it already crashed)
 await toGameOver();
 ok(/Guest run: not ranked/.test(await page.$eval("#goRank", (e) => e.innerText)), "game over says the guest run isn't ranked");
+await page.waitForFunction(() => /Recorded on Sui/.test(document.getElementById("goLog").textContent), null, { timeout: 20000 }).catch(() => {});
+ok(/Recorded on Sui/.test(await page.$eval("#goLog", (e) => e.innerText)) && logged.length >= 1, "the judge's run is recorded on Sui with no wallet: " + (await page.$eval("#goLog", (e) => e.innerText)));
+await page.screenshot({ path: OUT + "/judge-recorded.png" });
 await page.screenshot({ path: OUT + "/judge-over.png" });
 // Tour step 4: a free Cup practice run
 await page.click("#endHomeBtn"); await page.waitForTimeout(500);

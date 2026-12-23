@@ -120,19 +120,20 @@ test("two modes, two weekly boards: Prize runs skip quests and banked lives, and
   const f = await fly(a, 500);
   assert.equal(f.status, "validated"); assert.ok(f.quests);                  // Free mode: quests progress
   const q1 = (await call("GET", "/api/quests", null, a.token)).body;
-  await flyPrize(a, 200); await flyPrize(b, 900); await flyPrize(a, 1200); await flyPrize(a, 100);
+  const pa = [await flyPrize(a, 200)], pb = await flyPrize(b, 900); pa.push(await flyPrize(a, 1200), await flyPrize(a, 100));
+  const bestA = Math.max(...pa.map((r) => r.points));   // points come from the replay: metres + 50 per near miss
   const q2 = (await call("GET", "/api/quests", null, a.token)).body;
   assert.deepEqual(q2, q1);                                                    // Prize runs don't move quests or lives
   assert.notDeepEqual(q1, q0);
   const free = (await call("GET", "/api/ranks?mode=free", null, a.token)).body;
-  assert.deepEqual(free.entries.map((e) => [e.username, e.points]), [["ModeA", 500]]);
+  assert.deepEqual(free.entries.map((e) => [e.username, e.points]), [["ModeA", f.points]]);
   const pz = (await call("GET", "/api/ranks?mode=prize", null, b.token)).body;
   assert.equal(pz.mode, "prize"); assert.equal(pz.current, true); assert.equal(pz.endsAt, Quests.nextWeekAt(now()));
-  assert.deepEqual(pz.entries.map((e) => [e.username, e.points]), [["ModeA", 1200], ["ModeB", 900]]);   // each pilot's best Prize run
+  assert.deepEqual(pz.entries.map((e) => [e.username, e.points]), [["ModeA", bestA], ["ModeB", pb.points]]);   // each pilot's best Prize run
   assert.equal(pz.me.rank, 2);
   // the all-time board (Free mode) never sees Prize runs
   const all = (await call("GET", "/api/leaderboard")).body;
-  assert.deepEqual(all.entries.map((e) => e.points), [500]);
+  assert.deepEqual(all.entries.map((e) => e.points), [f.points]);
   // a new week, new boards; last week's can still be read
   const w = pz.week;
   advance(Quests.nextWeekAt(now()) - now() + 1000);

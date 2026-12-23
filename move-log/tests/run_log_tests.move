@@ -12,18 +12,20 @@ fun setup(sc: &mut ts::Scenario): (run_log::RunLog, run_log::AdminCap) {
 }
 
 #[test]
-fun records_cruise_and_cup_runs() {
+fun records_cruise_cup_and_demo_runs() {
     let mut sc = ts::begin(@0x7);
     let (mut log, cap) = setup(&mut sc);
     run_log::record_for_testing(&mut log, fx::log_address(), fx::cruise(), fx::cruise_sig());
     run_log::record_for_testing(&mut log, fx::log_address(), fx::cup(), fx::cup_sig());
-    assert!(run_log::runs(&log) == 2);
+    run_log::record_for_testing(&mut log, fx::log_address(), fx::demo(), fx::demo_sig());
+    assert!(run_log::runs(&log) == 3);
+    assert!(run_log::demo_runs(&log) == 1);
     assert!(run_log::cruise_runs(&log) == 1);
     assert!(run_log::cup_runs(&log) == 1);
-    assert!(run_log::total_meters(&log) == 812 + 300);
+    assert!(run_log::total_meters(&log) == 812 + 300 + 812);
     assert!(run_log::is_recorded(&log, x"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"));
     let effects = sc.next_tx(@0x7);
-    assert!(effects.num_user_events() == 3);   // RefereeSet + two RunRecorded
+    assert!(effects.num_user_events() == 4);   // RefereeSet + three RunRecorded
     run_log::destroy_for_testing(log, cap);
     sc.end();
 }

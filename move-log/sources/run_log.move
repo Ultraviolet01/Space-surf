@@ -23,6 +23,8 @@ const EBadKey: u64 = 6;
 const PREFIX: vector<u8> = b"spacesurf:log:v1";
 const MODE_CRUISE: u8 = 0;
 const MODE_CUP: u8 = 1;
+/// A demo run: a guest, judge or test flight. Replayed like any other, but not on the Ranks or in the Cup.
+const MODE_DEMO: u8 = 2;
 
 /// Held by the publisher: sets the referee key. Transfer it to hand over the role.
 public struct AdminCap has key, store { id: UID }
@@ -33,6 +35,7 @@ public struct RunLog has key {
     runs: u64,
     cruise_runs: u64,
     cup_runs: u64,
+    demo_runs: u64,
     meters: u64,
     recorded: Table<vector<u8>, bool>,
 }
@@ -84,7 +87,7 @@ public struct RunRecorded has copy, drop {
 public struct RefereeSet has copy, drop { key: vector<u8> }
 
 fun init(ctx: &mut TxContext) {
-    transfer::share_object(RunLog { id: object::new(ctx), referee: vector[], runs: 0, cruise_runs: 0, cup_runs: 0, meters: 0, recorded: table::new(ctx) });
+    transfer::share_object(RunLog { id: object::new(ctx), referee: vector[], runs: 0, cruise_runs: 0, cup_runs: 0, demo_runs: 0, meters: 0, recorded: table::new(ctx) });
     transfer::transfer(AdminCap { id: object::new(ctx) }, ctx.sender());
 }
 
@@ -108,7 +111,9 @@ fun record_at(log: &mut RunLog, here: address, record: vector<u8>, signature: ve
     assert!(!log.recorded.contains(r.run_id), EAlreadyRecorded);
     log.recorded.add(r.run_id, true);
     log.runs = log.runs + 1;
-    if (r.mode == MODE_CUP) log.cup_runs = log.cup_runs + 1 else log.cruise_runs = log.cruise_runs + 1;
+    if (r.mode == MODE_CUP) log.cup_runs = log.cup_runs + 1
+    else if (r.mode == MODE_DEMO) log.demo_runs = log.demo_runs + 1
+    else log.cruise_runs = log.cruise_runs + 1;
     log.meters = log.meters + r.meters;
     let Record { log: _, run_id, player, mode, week, name, ship, meters, near_misses, points, duration_ms, steps, stardust, lives_used, seed, path_hash, blob_id, finished_ms } = r;
     event::emit(RunRecorded { number: log.runs, run_id, player, mode, week, name, ship, meters, near_misses, points, duration_ms, steps, stardust, lives_used, seed, path_hash, blob_id, finished_ms });
@@ -122,7 +127,7 @@ fun parse(bytes: vector<u8>): Record {
     assert!(run_id.length() >= 8 && run_id.length() <= 64, EBadRecord);
     let player = r.peel_address();
     let mode = r.peel_u8();
-    assert!(mode == MODE_CRUISE || mode == MODE_CUP, EBadRecord);
+    assert!(mode == MODE_CRUISE || mode == MODE_CUP || mode == MODE_DEMO, EBadRecord);
     let week = r.peel_u64();
     let name = peel_string(&mut r, 32);
     let ship = peel_string(&mut r, 32);
@@ -157,19 +162,20 @@ public fun referee(log: &RunLog): vector<u8> { log.referee }
 public fun runs(log: &RunLog): u64 { log.runs }
 public fun cruise_runs(log: &RunLog): u64 { log.cruise_runs }
 public fun cup_runs(log: &RunLog): u64 { log.cup_runs }
+public fun demo_runs(log: &RunLog): u64 { log.demo_runs }
 public fun total_meters(log: &RunLog): u64 { log.meters }
 public fun is_recorded(log: &RunLog, run_id: vector<u8>): bool { log.recorded.contains(run_id) }
 
 #[test_only]
 public fun new_for_testing(ctx: &mut TxContext): (RunLog, AdminCap) {
-    (RunLog { id: object::new(ctx), referee: vector[], runs: 0, cruise_runs: 0, cup_runs: 0, meters: 0, recorded: table::new(ctx) }, AdminCap { id: object::new(ctx) })
+    (RunLog { id: object::new(ctx), referee: vector[], runs: 0, cruise_runs: 0, cup_runs: 0, demo_runs: 0, meters: 0, recorded: table::new(ctx) }, AdminCap { id: object::new(ctx) })
 }
 #[test_only]
 /// As `record`, with the log's address given (the fixtures are signed for a fixed address)
 public fun record_for_testing(log: &mut RunLog, here: address, record: vector<u8>, signature: vector<u8>) { record_at(log, here, record, signature) }
 #[test_only]
 public fun destroy_for_testing(log: RunLog, cap: AdminCap) {
-    let RunLog { id, referee: _, runs: _, cruise_runs: _, cup_runs: _, meters: _, recorded } = log;
+    let RunLog { id, referee: _, runs: _, cruise_runs: _, cup_runs: _, demo_runs: _, meters: _, recorded } = log;
     recorded.drop(); id.delete();
     let AdminCap { id } = cap; id.delete();
 }

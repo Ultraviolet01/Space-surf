@@ -79,7 +79,8 @@ await page.screenshot({ path: OUT + "/prize-desktop.png", fullPage: true });
 await page.click("#prizeBack");
 await page.evaluate((d) => { window.SkimWallet.prizeBuyRun = async () => ({ digest: d }); }, digest(99));
 paid.set(digest(99), wallet.address);
-await page.click("#playBtn"); await page.waitForTimeout(3500);
+await page.click("#playBtn");
+await page.waitForFunction(() => /Entered/.test(document.getElementById("msg").innerText), null, { timeout: 20000 }); await page.waitForTimeout(600);
 await page.screenshot({ path: OUT + "/ready-prize.png" });
 console.log("ready:", await page.evaluate(() => document.getElementById("msg").innerText.replace(/\s+/g, " ").slice(0, 200)));
 // Fly the paid Cup run: the server replays its path before it counts

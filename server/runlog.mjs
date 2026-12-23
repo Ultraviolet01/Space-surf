@@ -9,7 +9,7 @@ import { bcs } from "@mysten/sui/bcs";
 import { normalizeSuiAddress } from "@mysten/sui/utils";
 
 export const LOG_PREFIX = "spacesurf:log:v1";
-export const MODES = { free: 0, prize: 1 };
+export const MODES = { free: 0, prize: 1, demo: 2 };   // Cruise, Cup, demo (guests, judges, test flights: not ranked)
 
 export const RecordBcs = bcs.struct("Record", {
   prefix: bcs.vector(bcs.u8()),
