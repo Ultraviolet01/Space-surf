@@ -1166,8 +1166,6 @@ body.game-over #dist, body.game-over #distM, body.game-over #score { visibility:
 /* The tour's note that every run is recorded on Sui */
 .tour-chain { margin-top: -4px; padding: 8px 10px; border-radius: 10px; background: rgba(110, 231, 168, 0.07); border: 1px solid rgba(110, 231, 168, 0.28); }
 .tour-chain b { color: var(--ok); }
-.tour-new { margin-top: -4px; padding: 8px 10px; border-radius: 10px; background: rgba(255, 184, 77, 0.07); border: 1px solid rgba(255, 184, 77, 0.3); }
-.tour-new b { color: var(--accent); }
 
 /* ---------- Phones and tablets: layout fixes ---------- */
 .refresh-btn { display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto; }
