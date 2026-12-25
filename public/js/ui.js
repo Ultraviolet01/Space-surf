@@ -178,6 +178,8 @@
     $("playBtn").onclick = play;
     $("altPlay").onclick = altPlay;
     setupTour();
+    // Wake the server and keep its config now, so the first run's seed comes back fast (no cold start on take-off)
+    getConf().catch(() => null);
     S.gameMode = store.get(MODE_KEY) === "prize" ? "prize" : "free";
     document.querySelectorAll("#modeSwitch .mode-opt").forEach(b => { b.onclick = () => setMode(b.dataset.mode); });
     document.querySelectorAll("#lbTabs button").forEach(b => { b.onclick = () => openLeaderboard(b.dataset.tab); });
@@ -788,20 +790,15 @@
 
   // Unranked runs (guests and judges with no wallet, the tour, Cup practice, test flights) are still flown from a
   // server seed when the run log is on: the server replays them and records them on Sui as demo runs (not ranked),
-  // so anyone can see a run land on-chain. Take-off waits for the seed at most 3 s; without it the run just flies.
+  // so anyone can see a run land on-chain. Take-off waits for the seed at most 2 s; without it the run just flies.
   async function requestDemo(req) {
     S.demoId = null;
     // Pending from the very start (before the config is even read), so Play again can't take off without the seed
     S.sessionPending = true;
-    let conf = null;
-    try { conf = await getConf(); } catch (e) { /* no server: the run just flies */ }
-    if (!conf || !conf.runLog || req !== S.sessionReq) {
-      if (req === S.sessionReq) { S.sessionPending = false; autoStartIfWaiting(); }
-      return;
-    }
+    // Asked at once (no config round trip first): with the run log off the server just answers runId: null
     try {
       const r = await Promise.race([apiCall("/run/demo", { pilot: S.pilot, bankLives: S.bankLives || 0, mode: S.runMode, rules: RULES }, S.token),
-        new Promise(res => setTimeout(() => res(null), 3000))]);
+        new Promise(res => setTimeout(() => res(null), 2000))]);
       if (req === S.sessionReq && r && r.runId && game.state === "ready" && S.startedReq !== req) {
         game.configure({ seed: r.seed, bankLives: r.bankLives });
         S.demoId = r.runId;

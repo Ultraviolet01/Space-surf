@@ -31,6 +31,23 @@
   const now = () => ctx.currentTime;
 
   // ---------- Setup ----------
+  // The reverb's impulse (3.2 s of fading noise) is worked out ahead, while the page is idle, so the first tap
+  // doesn't spend a moment on it before the game reacts
+  const impulses = {};
+  function impulse(rate) {
+    if (impulses[rate]) return impulses[rate];
+    const len = Math.floor(rate * 3.2), out = [];
+    for (let ch = 0; ch < 2; ch++) {
+      const d = new Float32Array(len);
+      for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.6);
+      out.push(d);
+    }
+    return (impulses[rate] = out);
+  }
+  if (typeof window !== "undefined") {
+    const idle = window.requestIdleCallback || ((f) => setTimeout(f, 1500));
+    idle(() => { impulse(48000); idle(() => impulse(44100)); });
+  }
   function ensure() {
     if (ctx) return ctx;
     const AC = window.AudioContext || window.webkitAudioContext;
@@ -50,10 +67,8 @@
     // Long, dark "space" reverb from a generated impulse
     reverb = ctx.createConvolver();
     const len = Math.floor(ctx.sampleRate * 3.2), ir = ctx.createBuffer(2, len, ctx.sampleRate);
-    for (let ch = 0; ch < 2; ch++) {
-      const d = ir.getChannelData(ch);
-      for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.6);
-    }
+    const pre = impulse(ctx.sampleRate);
+    for (let ch = 0; ch < 2; ch++) ir.getChannelData(ch).set(pre[ch]);
     reverb.buffer = ir;
     const wet = ctx.createGain(); wet.gain.value = 0.55;
     reverb.connect(wet); wet.connect(master);
