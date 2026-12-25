@@ -17,10 +17,10 @@ console.log("signed by the referee", record.referee.slice(0, 16) + "…:", signe
 if (!record.path) { console.log("this record has no path to replay"); process.exit(signed ? 0 : 1); }
 const raw = zlib.gunzipSync(Buffer.from(record.path, "base64"));
 const hashOk = crypto.createHash("sha256").update(raw).digest("hex") === record.pathHash;
-const rp = Sim.replay(record.seed, record.bankLives || 0, new Uint8Array(raw));
+const rp = Sim.replay(record.seed, record.bankLives || 0, new Uint8Array(raw), record.rules || 1);   // under the rules it was flown by
 const same = rp.ok && rp.meters === record.meters && rp.nearMisses === record.nearMisses;
 console.log("path matches its hash:", hashOk ? "yes" : "NO");
 console.log(`replay: ${rp.ok ? rp.meters + " m, " + rp.nearMisses + " near misses, " + (rp.durationMs / 1000).toFixed(1) + " s" : rp.reason}`);
-console.log(`record: ${record.meters} m, ${record.nearMisses} near misses (${record.name}, ${record.ship || "Lofi"}${record.yeti && record.yeti.objectId ? " " + record.yeti.objectId.slice(0, 10) + "…" : ""}, ${record.mode === "prize" ? "Cup" : record.mode === "demo" ? "demo run" : "Cruise"})`);
+console.log(`record: ${record.meters} m, ${record.nearMisses} near misses (${record.name}, ${record.ship || "Lofi"}${record.yeti && record.yeti.objectId ? " " + record.yeti.objectId.slice(0, 10) + "…" : ""}, ${record.mode === "prize" ? "Cup" : record.mode === "demo" ? "demo run" : "Cruise"}, rules v${record.rules || 1}${record.boosts && record.boosts.length ? ", boosts: " + record.boosts.join(", ") : ""})`);
 console.log(signed && hashOk && same ? "VERIFIED: the replay gives exactly the recorded run" : "DOES NOT MATCH");
 process.exit(signed && hashOk && same ? 0 : 1);

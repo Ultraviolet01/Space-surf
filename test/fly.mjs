@@ -3,13 +3,22 @@
 import { createRequire } from "node:module";
 const Sim = createRequire(import.meta.url)("../public/js/sim.js");
 
-export function fly(seed, { meters = 300, bankLives = 0, maxSeconds = 600 } = {}) {
-  const sim = Sim.create({ seed, bankLives }), rec = Sim.recorder();
+// rules: the game rules version (sim.js). With boost cards (2), the autopilot uses its free reroll on its first pick, then
+// always takes the first card on offer (cards: a function given the pick state can choose instead: 0-2, 3 skip, 4 reroll).
+export function fly(seed, { meters = 300, bankLives = 0, maxSeconds = 600, rules = Sim.RULES_NOW, cards = null } = {}) {
+  const sim = Sim.create({ seed, bankLives, rules }), rec = Sim.recorder();
+  const choose = cards || ((pk) => (pk.number === 1 && !pk.rerolls ? 4 : 0));
   sim.start();
   const BX = Sim.BOUND_X - 0.4, BY = Sim.BOUND_Y - 0.4, OFF = Sim.HIT_OFFSET_Y;
   let goal = { x: 0, y: 0 }, replan = 0;
   while (!sim.state.dead && sim.meters() < meters && sim.state.steps < maxSeconds * 60) {
     const S = sim.state, speed = sim.speed();
+    if (sim.picking()) {
+      const code = choose(S.pick);
+      if (sim.act(code) === null) throw new Error("autopilot made a card action that isn't allowed");
+      rec.mark(code);
+      continue;
+    }
     if (--replan <= 0) {
       // Pick the spot with the most room from where everything ahead will be when it gets here
       const ahead = S.obstacles.filter((o) => o.z < 1 && o.z > -speed * 1.3).map((o) => {
@@ -45,5 +54,5 @@ export function finishBody(body) {
   let t;
   try { t = JSON.parse(Buffer.from(body.runId.split(".")[0], "base64url").toString()); } catch { return body; }
   if (!t || !t.sd) return body;
-  return { ...body, path: fly(t.sd, { meters: body.meters, bankLives: t.bk || 0 }).path };
+  return { ...body, path: fly(t.sd, { meters: body.meters, bankLives: t.bk || 0, rules: t.rv || 1 }).path };
 }

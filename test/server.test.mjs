@@ -157,9 +157,11 @@ test("the replay referee: a run is flown again from its seed and path; forged ru
   const b64 = (bytes) => Buffer.from(bytes).toString("base64");
 
   // an honest run: the server's numbers are its own replay's, whatever the game says
-  const { body: s1 } = await call("POST", "/api/run/start", { pilot: "rookie" }, me.token);
+  const { body: s1 } = await call("POST", "/api/run/start", { pilot: "rookie", rules: 2 }, me.token);
   assert.match(s1.seed, /^[0-9a-f]{32}$/); assert.equal(s1.bankLives, 0);
-  const flown = fly(s1.seed, { meters: 250 });
+  // far enough for a boost card (a reroll, then a pick), which the replay plays back from the path
+  const flown = fly(s1.seed, { meters: 700 });
+  assert.ok(flown.result.boosts.length >= 1, "the run picked a boost card");
   advance(flown.result.durationMs + 1000);
   const ok = await call("POST", "/api/run/finish", { runId: s1.runId, path: flown.path, meters: 99_999, nearMisses: 500 }, me.token);
   assert.equal(ok.body.status, "validated");
@@ -168,11 +170,11 @@ test("the replay referee: a run is flown again from its seed and path; forged ru
   assert.equal((await call("POST", "/api/run/finish", { runId: s1.runId, path: flown.path }, me.token)).status, 409);   // only once
 
   // a path from another run's world doesn't fit this one: it crashes early and the rest doesn't count
-  const { body: s2 } = await call("POST", "/api/run/start", { pilot: "rookie" }, me.token);
+  const { body: s2 } = await call("POST", "/api/run/start", { pilot: "rookie", rules: 2 }, me.token);
   const other = fly(Sim.newSeed(), { meters: 1500 });
   advance(other.result.durationMs + 1000);
   const wrong = (await call("POST", "/api/run/finish", { runId: s2.runId, path: other.path }, me.token)).body;
-  assert.equal(wrong.status, "rejected"); assert.match(wrong.reason, /doesn't match/);
+  assert.equal(wrong.status, "rejected"); assert.match(wrong.reason, /doesn.t match|boost card|faster than/);   // (it crashes, meets a card pick it never made, or steers faster than this world lets it)
 
   // a rocket that moves faster than it can fly
   const { body: s3 } = await call("POST", "/api/run/start", { pilot: "rookie" }, me.token);
@@ -433,9 +435,9 @@ test("run log: every ranked run, Cruise and Cup, is stored on Walrus with its se
   assert.deepEqual((await call("GET", "/api/config")).body.runLog, { package: LOGPKG, object: LOG });
 
   const p = await join("log-1", "Logger");
-  const { body: s } = await call("POST", "/api/run/start", { pilot: "yeti1" }, p.token);
+  const { body: s } = await call("POST", "/api/run/start", { pilot: "yeti1", rules: 2 }, p.token);
   advance(60_000);
-  const f = (await call("POST", "/api/run/finish", { runId: s.runId, meters: 200 }, p.token)).body;
+  const f = (await call("POST", "/api/run/finish", { runId: s.runId, meters: 700 }, p.token)).body;
   assert.equal(f.status, "validated");
   assert.equal(f.onchain.state, "queued");
   await settle();
@@ -457,8 +459,9 @@ test("run log: every ranked run, Cruise and Cup, is stored on Walrus with its se
   // anyone can replay the stored run and get the same result
   const raw = zlib.gunzipSync(Buffer.from(blob.record.path, "base64"));
   assert.equal(crypto.createHash("sha256").update(raw).digest("hex"), Buffer.from(rec.path_hash).toString("hex"));
-  const again = Sim.replay(blob.record.seed, blob.record.bankLives, new Uint8Array(raw));
-  assert.equal(again.meters, f.meters); assert.equal(again.nearMisses, f.nearMisses);
+  assert.equal(blob.record.rules, 2); assert.ok(blob.record.boosts.length >= 1);   // the rules it flew by, and the boost cards it took
+  const again = Sim.replay(blob.record.seed, blob.record.bankLives, new Uint8Array(raw), blob.record.rules);
+  assert.equal(again.meters, f.meters); assert.equal(again.nearMisses, f.nearMisses); assert.deepEqual(again.boosts, blob.record.boosts);
 
   const st = (await call("GET", "/api/run/onchain?run=" + f.onchain.run)).body;
   assert.equal(st.state, "recorded"); assert.equal(st.digest, "Digest1"); assert.equal(st.blobUrl, "https://agg/v1/blobs/blob_1");
@@ -487,8 +490,9 @@ test("demo runs: a guest with no wallet (a judge, the tour) flies a replayed run
   const recorder = { async submit(items) { sent.push(...items); return "DemoDigest"; } };
   const env = { REFEREE_SEED: "11".repeat(32), RUNLOG_PACKAGE: "0x" + "e5".repeat(32), RUNLOG_OBJECT: "0x" + "d4".repeat(32), DEMO_RUNS_PER_IP: "3" };
   const { call, advance } = setup({ recorder, defer: (p) => pending.push(p), walrus: { enabled: false, store: async () => "", url: () => null }, env });
-  const d = (await call("POST", "/api/run/demo", { pilot: "lofi", bankLives: 50 })).body;   // no token
+  const d = (await call("POST", "/api/run/demo", { pilot: "lofi", bankLives: 50, rules: 2 })).body;   // no token
   assert.match(d.seed, /^[0-9a-f]{32}$/); assert.equal(d.bankLives, 9);   // device lives, capped
+  assert.equal(JSON.parse(Buffer.from(d.runId.split(".")[0], "base64url").toString()).rv, 2);   // flown, and replayed, under the page's rules
   advance(60_000);
   const f = (await call("POST", "/api/run/finish", { runId: d.runId, meters: 150 })).body;
   assert.equal(f.status, "validated"); assert.equal(f.mode, "demo"); assert.equal(f.onchain.state, "queued");

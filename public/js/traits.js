@@ -40,7 +40,9 @@
   const distTable = { cfg: null, meters: [0], units: 0, t: 0 };
   function metersAtSeconds(seconds, cfg) {
     const c = cfg || config, g = c.game;
-    if (distTable.cfg !== c) { distTable.cfg = c; distTable.meters = [0]; distTable.units = 0; distTable.t = 0; }
+    // One table per speed curve (configs that differ only in their zones share it)
+    const key = [g.baseSpeed, g.speedPerMeter, g.rampSpeed, g.lateGrowth, g.unitsPerMeter].join();
+    if (distTable.cfg !== key) { distTable.cfg = key; distTable.meters = [0]; distTable.units = 0; distTable.t = 0; }
     const need = Math.ceil(Math.max(0, seconds)) + 1;
     const dt = 0.02, perSecond = Math.round(1 / dt);
     while (distTable.meters.length <= need) {
@@ -51,7 +53,7 @@
     return distTable.meters[k] + (distTable.meters[k + 1] - distTable.meters[k]) * f;
   }
 
-  // Length in minutes of the k-th zone of a run (k = 0, 1, 2 ...): 2, 4, 8, 14, 22, 32 ...
+  // Length in minutes of the k-th zone of a run (k = 0, 1, 2 ...): 1, 1.25, 1.75, 2.5, 3.5, 4.75 ... (see config.js)
   function zoneMinutes(k, cfg) {
     const g = (cfg || config).game;
     return g.zoneFirstMinutes + g.zoneGrowthMinutes * (k * (k + 1)) / 2;

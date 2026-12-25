@@ -18,8 +18,10 @@
       rampSpeed: 90,
       lateGrowth: 0.15,
       // The run is split into zones that repeat in this order (loop after Milky Way).
-      // Zone lengths grow: 2, 4, 8, 14, 22, 32, 44 ... minutes, i.e. length(k) = first + growth * k(k+1)/2
-      // for the k-th zone of the run (k = 0, 1, 2 ...). Times are converted to distance with the speed curve.
+      // Zones are short: 1, 1.25, 1.75, 2.5, 3.5, 4.75 ... minutes, i.e. length(k) = first + growth * k(k+1)/2
+      // for the k-th zone of the run (k = 0, 1, 2 ...), so a new zone starts at 1:00, 2:15, 4:00, 6:30 and 10:00.
+      // Times are converted to distance with the speed curve. (Runs flown before Dec 2026 had 2, 4, 8, 14 ... minute
+      // zones: sim.js keeps those rules, as rules version 1, so the referee can still replay them.)
       // Pickups (js/pickups.js). The server uses the Dash values to bound possible distance.
       pickups: {
         firstAt: 10,            // seconds into a run before anything spawns
@@ -31,8 +33,8 @@
         stardustPerLife: 100, maxLives: 3, hornStardust: 50,
         reviveSeconds: 2,
       },
-      zoneFirstMinutes: 2,
-      zoneGrowthMinutes: 2,
+      zoneFirstMinutes: 1,
+      zoneGrowthMinutes: 0.25,
       zones: [
         { id: "outer", name: "Outer Space" },
         { id: "belt", name: "Asteroid Belt" },

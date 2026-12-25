@@ -43,7 +43,11 @@ has **No wallet? Play as guest** under PLAY and a **Tour** button at the bottom.
 2. Steer with the mouse, touch or arrow keys. Dodge asteroids and debris; the speed keeps rising.
    - **1 metre = 1 point**, and every **near miss** (scraping past a rock) is **+50**.
    - **Stardust**: every 100 is an extra life. **Power-ups**: Dash, Magnet, Slow-mo, Nova, Radar, Mystery box.
-   - **Zones**: Outer Space → Asteroid Belt → Galactic Drift → Deep Space → Milky Way, then the loop gets longer.
+   - **Zones** are short: Outer Space → Asteroid Belt → Galactic Drift → Deep Space → Milky Way, a new one at 1:00, 2:15,
+     4:00, 6:30 and 10:00, then the loop starts again, each zone a little longer.
+   - **Boost cards**: flying earns XP (1 a metre, 10 a near miss, 2 a Stardust). Fill the BOOST bar and the run stops
+     for a moment to **pick 1 of 3 cards** (shields, a spare life, longer power-ups, a Stardust magnet ...), with one
+     **free reroll** per pick. Each pick is recorded in the run's path, so the referee replays it too.
 3. Tap **Connect** (top right). Your Sui wallet (Slush, Suiet, Phantom or any Wallet Standard wallet) opens straight
    away: approve the free sign-in message (nothing is sent to the chain). You get a pilot name; tap it to change it.
 4. Fly a run. When it ends, the server stores the run's full record on **Walrus**, then your wallet asks you to approve
@@ -83,7 +87,10 @@ Every ranked run, in Cruise and in the Cup, is flown a second time on the server
 2. **A seed from the server.** `POST /api/run/start` gives the run a random seed (and, for Cruise, the streak lives the
    account has banked), sealed inside the signed run id. Every obstacle and pickup in that run comes from the seed.
 3. **The rocket's path.** The game records where the rocket is after every step (2 bytes a step, about 7 KB a minute
-   before gzip) and sends it with `POST /api/run/finish`.
+   before gzip) and sends it with `POST /api/run/finish`. Boost card picks, rerolls and skips are in the path too, as the
+   byte pair (-128, action): the cards on offer come from the seed, so a run can only pick a card it was really dealt.
+   The run id also keeps the **rules version** the run was flown by (2: short zones and boost cards; 1: runs from before
+   them), so every run, old or new, is replayed under its own rules.
 4. **The replay.** The server rebuilds the world from the seed and flies the path through it. A run is refused if the
    rocket ever moves faster than it can fly, if the path keeps going after the replay has crashed (the path doesn't fit
    this world: invented, or from another run), or if it lasts longer than the time since the run started. The distance,

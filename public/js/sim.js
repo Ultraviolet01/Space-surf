@@ -9,6 +9,13 @@
  * Only + - * / and Math.sqrt / floor / abs / min / max are used here (no sin, exp, pow or hypot), because those are
  * exactly the same in every browser and in Node, so a replay always lands on the same result as the run.
  * Nothing here draws or plays sound: js/game.js and js/pickups.js show this state and react to its events.
+ *
+ * Rules versions: a run is replayed under the rules it was flown with.
+ *   1  runs flown before Dec 2026: 2, 4, 8, 14 ... minute zones, no boost cards
+ *   2  short zones (1, 1.25, 1.75, 2.5 ... minutes, from config.js) and boost cards: XP from metres, near misses and
+ *      Stardust earns a pick of 1 of 3 cards, with one free reroll per pick. The world stands still while you pick;
+ *      the cards on offer come from the run's seed, and each pick, reroll or skip is written into the path, so the
+ *      referee replays them exactly.
  */
 (function (root, factory) {
   if (typeof module === "object" && module.exports) module.exports = factory(require("./config.js"), require("./traits.js"));
@@ -67,6 +74,40 @@
 
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
+  // ---------- Rules versions ----------
+  const RULES_NOW = 2;
+  const RULES = {
+    1: { cfg: { ...config, game: { ...G, zoneFirstMinutes: 2, zoneGrowthMinutes: 2 } }, cards: false },
+    2: { cfg: config, cards: true },
+  };
+
+  // ---------- Boost cards ----------
+  // Rarer cards are stronger and turn up less. A card's own w scales its rarity's weight. max: how often it can be
+  // taken in a run; once: leaves the deck when taken. None makes the rocket faster, so distances stay comparable.
+  // (Names, words and art are in js/cards.js; the rules are here.)
+  const RARITY_W = { common: 60, rare: 30, epic: 10 };
+  const CARDS = [
+    { id: "shield", rarity: "rare", w: 0.7 },                  // absorbs the next hit; stacks
+    { id: "life", rarity: "rare", w: 0.4, max: 1 },            // +1 extra life now
+    { id: "overcharge", rarity: "common", max: 3 },            // power-ups last 30% longer
+    { id: "magnet", rarity: "common", max: 3 },                // nearby Stardust flies in by itself
+    { id: "rush", rarity: "common" },                          // Stardust counts double for 20 s
+    { id: "ace", rarity: "rare", max: 2 },                     // near misses count from further away
+    { id: "lucky", rarity: "common", max: 2 },                 // power-ups turn up 35% more often
+    { id: "horn", rarity: "rare" },                            // a Golden Horn in a few seconds
+    { id: "steady", rarity: "common", max: 2 },                // steer 15% faster
+    { id: "freeze", rarity: "epic" },                          // Slow-Mo as the run goes on
+    { id: "guardian", rarity: "epic", w: 0.35, once: true },   // 2 shields and 1 extra life
+  ];
+  // XP: 1 a metre, 10 a near miss, 2 a Stardust. Each pick needs 70% more XP than the last: 400, 680, 1156 ...
+  // (by repeated multiplication, not Math.pow, so every engine gets the same numbers)
+  const PICK_AT = [];
+  (function () { let need = 400, total = 0; for (let i = 0; i < 40; i++) { total += Math.round(need); PICK_AT.push(total); need *= 1.7; } })();
+  const pickAt = (n) => (n < PICK_AT.length ? PICK_AT[n] : Infinity);
+  // Card actions, written into the path as the pair (-128, action): a step never moves 128 hundredths, so they can't mix up
+  const MARK = -128, ACT = { choose0: 0, choose1: 1, choose2: 2, skip: 3, reroll: 4 };
+  const RUSH_SECONDS = 20, SHIELD_GRACE = 0.6;
+
   // sfc32, seeded from 32 hex characters
   function rng(seedHex) {
     const s = String(seedHex || "").padEnd(32, "0");
@@ -88,17 +129,25 @@
     return s;
   }
 
-  // opts: { seed, bankLives }
+  // opts: { seed, bankLives, rules }
   function create(opts) {
     const o = opts || {};
+    const RV = RULES[o.rules] ? Number(o.rules) : RULES_NOW, CFG = RULES[RV].cfg, CARDS_ON = RULES[RV].cards;
+    const zoneAt = (m) => Traits.zoneAt(m, CFG);
     const r = rng(o.seed), rand = (a, b) => a + r() * (b - a);
+    // The cards on offer come from their own stream, so the world doesn't depend on how many cards were drawn
+    const seedStr = String(o.seed || "").padEnd(32, "0");
+    const cr = rng(seedStr.slice(16) + seedStr.slice(0, 16));
     let nextId = 1;
     const S = {
       seed: o.seed, steps: 0, t: 0, distance: 0, sinceSpawn: 0, nextSpacing: START_SPACING, dead: false, started: false,
       qx: 0, qy: 0, x: 0, y: 0, safe: { x: 0, y: 0 }, nearMisses: 0,
       obstacles: [], items: [], active: {}, lives: 0, meter: 0, runDust: 0, revive: 0,
       runPowerups: 0, runHorns: 0, livesUsed: 0, bankLives: Math.max(0, Math.floor(o.bankLives || 0)), bankUsed: 0,
-      nextDust: P.firstAt, nextPower: 0, nextHorn: 0,
+      nextDust: P.firstAt, nextPower: 0, nextHorn: 0, rules: RV,
+      // boost cards
+      cardsDone: 0, taken: {}, pick: null, shields: 0, guard: 0, rush: 0, boosts: [],
+      mods: { powerTime: 0, pull: 0, near: 0, powerGap: 0, steer: 1 },
     };
     S.nextPower = P.firstAt + rand(0, 3); S.nextHorn = P.firstAt + rand(30, 60);
     let events = [];
@@ -131,7 +180,7 @@
       return ob;
     }
     function nearBoundary(arrivalM) {
-      const z = Traits.zoneAt(arrivalM), b = BREATHER_M * speedScale();
+      const z = zoneAt(arrivalM), b = BREATHER_M * speedScale();
       return (z.number > 1 && z.intoZone < b) || z.endMeters - arrivalM < b;
     }
     function spawnGroup(z) {
@@ -148,7 +197,7 @@
       const arrivalM = m + Math.floor(-z / G.unitsPerMeter);
       // Breather around zone boundaries: nothing to dodge while flying through a warp gate
       if (nearBoundary(arrivalM)) { S.nextSpacing = currentSpacing(); return; }
-      const rules = zoneRulesAt(Traits.zoneAt(arrivalM));
+      const rules = zoneRulesAt(zoneAt(arrivalM));
       for (let n = 0; n < count; n++) {
         const ob = makeObstacle(rules);
         for (let t = 0; t < 8; t++) {
@@ -224,11 +273,11 @@
         return;
       }
       const extending = on(type);
-      S.active[type] = (extending ? S.active[type] : 0) + POWER[type].seconds;
+      S.active[type] = (extending ? S.active[type] : 0) + POWER[type].seconds * (1 + S.mods.powerTime);
       emit({ e: "power", type, mystery: !!fromMystery, extending });
     }
     function collect(it, zoneId) {
-      if (it.kind === "stardust") addStardust(1);
+      if (it.kind === "stardust") addStardust(S.rush > 0 ? 2 : 1);
       else if (it.kind === "horn") { S.runHorns++; addStardust(P.hornStardust); }
       else { S.runPowerups++; activate(it.type, zoneId); }
       emit({ e: "collect", it });
@@ -252,18 +301,20 @@
     function updatePickups(speed, zoneId) {
       for (const k in S.active) if (S.active[k] > 0) S.active[k] = Math.max(0, S.active[k] - DT);
       if (S.revive > 0) S.revive = Math.max(0, S.revive - DT);
+      if (S.guard > 0) S.guard = Math.max(0, S.guard - DT);
+      if (S.rush > 0) S.rush = Math.max(0, S.rush - DT);
       if (S.t >= S.nextDust) { spawnDust(); S.nextDust = S.t + rand(2.5, 4.5); }
-      if (S.t >= S.nextPower) { spawnPower(zoneId); S.nextPower = S.t + rand(P.powerGapMin, P.powerGapMax); }
+      if (S.t >= S.nextPower) { spawnPower(zoneId); S.nextPower = S.t + rand(P.powerGapMin, P.powerGapMax) / (1 + S.mods.powerGap); }
       if (S.t >= S.nextHorn) {
         addItem("horn", null, rand(-BOUND_X + 0.5, BOUND_X - 0.5), rand(-BOUND_Y + 0.5, BOUND_Y - 0.5) + HIT_OFFSET_Y, spawnZ());
         S.nextHorn = S.t + rand(80, 140);
       }
-      const py = S.y + HIT_OFFSET_Y, magnet = on("magnet"), R2 = P.magnetRadius * P.magnetRadius;
+      const py = S.y + HIT_OFFSET_Y, magnet = on("magnet"), R2 = P.magnetRadius * P.magnetRadius, pull2 = S.mods.pull * S.mods.pull;
       const keep = [];
       for (const it of S.items) {
-        if (magnet && it.kind !== "power" && !it.homing && it.z > -45 && it.z < 3) {
+        if ((magnet || pull2 > 0) && it.kind !== "power" && !it.homing && it.z > -45 && it.z < 3) {
           const dx = it.x - S.x, dy = it.y - py;
-          if (dx * dx + dy * dy < R2) it.homing = true;
+          if (dx * dx + dy * dy < (magnet ? R2 : pull2)) it.homing = true;
         }
         const prevZ = it.z;
         if (it.homing) { const k = Math.min(1, DT * 9); it.x += (S.x - it.x) * k; it.y += (py - it.y) * k; it.z += (0 - it.z) * k; }
@@ -294,7 +345,7 @@
     }
     // Most the rocket may move in the next step, in path units (hundredths)
     function moveCap() {
-      const ss = steerScale();
+      const ss = steerScale() * S.mods.steer;
       return { x: Math.floor(MOVE_X * ss * DT * Q), y: Math.floor(MOVE_Y * ss * DT * Q) };
     }
     // Where the rocket may go next, from a wanted position (world units): clamped to the step's reach and the play area
@@ -307,6 +358,7 @@
     function step(qx, qy) {
       if (!S.started) start();
       if (S.dead) return [];
+      if (S.pick) return null;   // the world stands still until a card is picked (or skipped)
       const c = moveCap();
       if (!Number.isInteger(qx) || !Number.isInteger(qy) || Math.abs(qx - S.qx) > c.x || Math.abs(qy - S.qy) > c.y ||
         Math.abs(qx) > BOUND_X * Q || Math.abs(qy) > Math.round(BOUND_Y * Q)) return null;
@@ -314,7 +366,7 @@
       S.steps++;
       const speed = baseSpeed() * speedFactor();
       S.t += DT;
-      updatePickups(speed, Traits.zoneAt(meters()).zone.id);
+      updatePickups(speed, zoneAt(meters()).zone.id);
       S.distance += speed * DT; S.sinceSpawn += speed * DT;
       if (S.sinceSpawn >= S.nextSpacing) { S.sinceSpawn = 0; spawnGroup(spawnZ()); }
       // Move obstacles, collide (swept along this step, so nothing jumps through the rocket), count near misses
@@ -326,7 +378,8 @@
         const zc = prevZ <= 0 && ob.z >= 0 ? 0 : (Math.abs(ob.z) < Math.abs(prevZ) ? ob.z : prevZ);
         const dx = px - ob.x, dy = py - ob.y, dz = -zc, rr = HIT_R + ob.hitR;
         if (dx * dx + dy * dy + dz * dz < rr * rr) {
-          if (on("dash") || S.revive > 0) { smash(ob); continue; }
+          if (on("dash") || S.revive > 0 || S.guard > 0) { smash(ob); continue; }
+          if (S.shields > 0) { S.shields--; S.guard = SHIELD_GRACE; smash(ob); emit({ e: "shieldHit", left: S.shields }); continue; }
           if (tryUseLife()) { for (const q of S.obstacles) if (q.z > -45) smash(q); continue; }
           S.dead = true;
           emit({ e: "dead" });
@@ -334,7 +387,7 @@
         }
         if (!ob.passed && prevZ < 0 && ob.z >= 0) {
           ob.passed = true;
-          const near = rr + NEAR_MISS_MARGIN;
+          const near = rr + NEAR_MISS_MARGIN + S.mods.near;
           if (dx * dx + dy * dy < near * near) { S.nearMisses++; emit({ e: "near" }); }
         }
       }
@@ -343,15 +396,88 @@
         if (ob.z > DESPAWN_Z) { emit({ e: "obGone", ob }); return false; }
         return true;
       });
+      if (CARDS_ON && !S.dead) checkPick();
+      return events.splice(0);
+    }
+
+    // ---------- Boost cards ----------
+    const xp = () => meters() + S.nearMisses * 10 + S.runDust * 2;
+    // 3 different cards the player can still take, weighted by rarity (avoid: the hand being rerolled)
+    function draw(avoid) {
+      const pool = CARDS.filter((c) => !(c.once && S.taken[c.id]) && !(c.max && (S.taken[c.id] || 0) >= c.max) && !(c.id === "life" && S.lives >= P.maxLives));
+      const out = [];
+      for (let tries = 0; out.length < 3 && tries < 50; tries++) {
+        const fresh = pool.filter((c) => !out.includes(c) && !(avoid || []).includes(c.id));
+        const list = fresh.length ? fresh : pool.filter((c) => !out.includes(c));
+        if (!list.length) break;
+        const wt = (c) => RARITY_W[c.rarity] * (c.w || 1);
+        let total = 0; for (const c of list) total += wt(c);
+        let v = cr() * total, got = list[list.length - 1];
+        for (const c of list) { v -= wt(c); if (v <= 0) { got = c; break; } }
+        out.push(got);
+      }
+      return out.map((c) => c.id);
+    }
+    function checkPick() {
+      while (!S.pick && xp() >= pickAt(S.cardsDone)) {
+        const hand = draw();
+        if (!hand.length) { S.cardsDone++; continue; }   // every card taken as often as it can be: no more picks
+        S.pick = { hand, rerolls: 0, number: S.cardsDone + 1 };
+        emit({ e: "pick", hand: hand.slice(), number: S.pick.number });
+      }
+    }
+    function giveLife() { if (S.lives < P.maxLives) { S.lives++; emit({ e: "lifeGained", card: true }); } }
+    function applyCard(id) {
+      S.taken[id] = (S.taken[id] || 0) + 1;
+      S.boosts.push(id);
+      const later = [];
+      if (id === "shield") S.shields += 1;
+      else if (id === "life") giveLife();
+      else if (id === "overcharge") S.mods.powerTime += 0.3;
+      else if (id === "magnet") S.mods.pull += 3;
+      else if (id === "rush") S.rush += RUSH_SECONDS;
+      else if (id === "ace") S.mods.near += 0.35;
+      else if (id === "lucky") { S.mods.powerGap += 0.35; S.nextPower = Math.min(S.nextPower, S.t + P.powerGapMin / (1 + S.mods.powerGap)); }
+      else if (id === "horn") S.nextHorn = Math.min(S.nextHorn, S.t + 3);
+      else if (id === "steady") S.mods.steer *= 1.15;
+      else if (id === "freeze") later.push(() => activate("slow", zoneAt(meters()).zone.id));
+      else if (id === "guardian") { S.shields += 2; giveLife(); }
+      return later;
+    }
+    // A card action (see ACT): pick one of the hand, skip, or the free reroll. Returns its events, or null if it
+    // isn't allowed right now (no pick open, a second reroll, a card that isn't there).
+    function act(code) {
+      const pk = S.pick;
+      if (!pk || !Number.isInteger(code)) return null;
+      if (code === ACT.reroll) {
+        if (pk.rerolls > 0) return null;
+        pk.rerolls++;
+        pk.hand = draw(pk.hand);
+        emit({ e: "reroll", hand: pk.hand.slice(), number: pk.number });
+        return events.splice(0);
+      }
+      let later = [], card = null;
+      if (code >= 0 && code <= 2) { card = pk.hand[code]; if (!card) return null; }
+      else if (code !== ACT.skip) return null;
+      S.pick = null;
+      S.cardsDone++;
+      if (card) later = applyCard(card);
+      emit({ e: "picked", card, number: pk.number });
+      // The run goes on with a Nova that clears what's ahead, so a pick never costs a life
+      for (const ob of S.obstacles) if (!ob.huge && ob.z > -230) smash(ob);
+      for (const f of later) f();
+      checkPick();   // enough XP for the next pick already
       return events.splice(0);
     }
     function result() {
       const m = meters();
       return { meters: m, score: Traits.computeScore(m, S.nearMisses), nearMisses: S.nearMisses, durationMs: Math.round(S.steps * DT * 1000),
-        steps: S.steps, dead: S.dead, stardust: S.runDust, powerups: S.runPowerups, horns: S.runHorns, livesUsed: S.livesUsed, bankLivesUsed: S.bankUsed };
+        steps: S.steps, dead: S.dead, stardust: S.runDust, powerups: S.runPowerups, horns: S.runHorns, livesUsed: S.livesUsed, bankLivesUsed: S.bankUsed,
+        rules: RV, boosts: S.boosts.slice() };
     }
     return {
-      state: S, start, step, legal, moveCap, result, meters, speed: () => baseSpeed() * speedFactor(), baseSpeed, steerScale, spawnZ,
+      state: S, start, step, act, legal, moveCap, result, meters, xp, nextPickAt: () => pickAt(S.cardsDone), prevPickAt: () => (S.cardsDone ? pickAt(S.cardsDone - 1) : 0),
+      picking: () => !!S.pick, cardsOn: CARDS_ON, zoneAt, speed: () => baseSpeed() * speedFactor(), baseSpeed, steerScale, spawnZ,
       dashing: () => on("dash"), slowed: () => on("slow"), radarOn: () => on("radar"), magnetOn: () => on("magnet"), reviving: () => S.revive > 0,
     };
   }
@@ -364,23 +490,34 @@
         if (n + 2 > buf.length) { const b = new Int8Array(buf.length * 2); b.set(buf); buf = b; }
         buf[n++] = qx - px; buf[n++] = qy - py; px = qx; py = qy;
       },
+      // a card action (pick, skip or reroll) at this point of the run
+      mark(code) {
+        if (n + 2 > buf.length) { const b = new Int8Array(buf.length * 2); b.set(buf); buf = b; }
+        buf[n++] = MARK; buf[n++] = code;
+      },
       bytes: () => new Uint8Array(buf.buffer, 0, n),
       get steps() { return n / 2; },
     };
   }
-  // Replays a run: the seed, the streak lives it started with, and its path. The result is the referee's.
-  function replay(seed, bankLives, bytes) {
-    const sim = create({ seed, bankLives });
+  // Replays a run: the seed, the streak lives it started with, its path and the rules it was flown with (1 for runs
+  // from before rules versions existed). The result is the referee's.
+  function replay(seed, bankLives, bytes, rules) {
+    const sim = create({ seed, bankLives, rules: rules || 1 });
     sim.start();
     const d = new Int8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     if (d.length % 2 || d.length / 2 > MAX_STEPS) return { ok: false, reason: "The run's path is malformed" };
     let qx = 0, qy = 0, i = 0;
     for (; i < d.length && !sim.state.dead; i += 2) {
+      if (d[i] === MARK) {
+        if (sim.act(d[i + 1]) === null) return { ok: false, reason: "A boost card pick that wasn't on offer (step " + (sim.state.steps + 1) + ")" };
+        continue;
+      }
+      if (sim.state.pick) return { ok: false, reason: "The run went on without picking its boost card (step " + (sim.state.steps + 1) + ")" };
       qx += d[i]; qy += d[i + 1];
       if (sim.step(qx, qy) === null) return { ok: false, reason: "The rocket moved faster than it can fly (step " + (i / 2 + 1) + ")" };
     }
     return { ok: true, ...sim.result(), extraSteps: (d.length - i) / 2 };
   }
 
-  return { DT, Q, BOUND_X, BOUND_Y, HIT_R, HIT_OFFSET_Y, SPAWN_Z, DESPAWN_Z, MAX_STEPS, POWER, create, recorder, replay, newSeed, rng };
+  return { DT, Q, BOUND_X, BOUND_Y, HIT_R, HIT_OFFSET_Y, SPAWN_Z, DESPAWN_Z, MAX_STEPS, POWER, RULES_NOW, CARDS, ACT, pickAt, create, recorder, replay, newSeed, rng };
 });

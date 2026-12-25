@@ -279,6 +279,8 @@
         popup(label + (e.extending ? " +" + TYPES[e.type].seconds + "s" : ""), TYPES[e.type].color);
       } else if (e.e === "lifeGained") { popup("EXTRA LIFE", "#6ee7a8"); sfx("life"); }
       else if (e.e === "lifeUsed") { sfx("lifeUsed"); popup(e.bank ? "STREAK LIFE USED" : "LIFE USED", e.bank ? "#ff9a5a" : "#6ee7a8"); }
+      else if (e.e === "picked" && e.card && root.SkimBoosts) { const c = root.SkimBoosts.CARDS[e.card]; if (c) popup(c.name.toUpperCase(), c.glow); }
+      else if (e.e === "shieldHit") { sfx("lifeUsed"); popup(e.left ? "SHIELD · " + e.left + " LEFT" : "SHIELD USED", "#4fb4ff"); }
     }
 
     let lastHud = "";

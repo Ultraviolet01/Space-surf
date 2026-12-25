@@ -35,6 +35,7 @@
       root: $("hud"), dist: $("dist"), distM: $("distM"), speed: $("speed"), near: $("nearMiss"),
       newBest: $("newBest"), zoneLabel: $("zoneLabel"), zoneBanner: $("zoneBanner"), flash: $("flash"), zoneFlash: $("zoneFlash"),
       pauseBtn: $("hudPauseBtn"), pauseBox: $("pauseBox"), pauseDist: $("pauseDist"), countdown: $("countdown"),
+      xpBox: $("xpBox"), xpLabel: $("xpLabel"), xpBar: $("xpBar"), shieldBox: $("shieldBox"), shields: $("shieldCount"),
     };
 
     // ---------- Renderer, scene, camera ----------
@@ -420,6 +421,7 @@
 
     window.addEventListener("keydown", e => {
       if (state === "menu" || e.target.tagName === "INPUT" || document.querySelector(".panel.show")) return;
+      if (boosts.isOpen()) return;   // the pick screen has its own keys (1, 2, 3, R, S)
       keys[e.code] = true;
       if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "KeyA", "KeyD", "KeyW", "KeyS"].includes(e.code)) steerMode = "keys";
       if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code)) e.preventDefault();
@@ -477,6 +479,17 @@
     // ---------- Run state ----------
     let state = "menu", deadAt = 0;
     let sim = null, rec = null, acc = 0, runBank = 0;   // this run's simulation, its recorded path, unspent step time
+    // Boost cards: the simulation says when a pick is due and which cards are on offer; the player's choice is
+    // recorded in the path (so the referee replays it) and the world stands still until then
+    const boosts = root.SkimBoosts.create(code => cardAct(code));
+    function cardAct(code) {
+      if (!sim || state !== "playing" || !sim.picking()) { boosts.close(); return; }
+      let ev = sim.act(code);
+      if (ev === null && code !== 3) { code = 3; ev = sim.act(code); }   // (can't happen: a card that isn't on offer) skip
+      if (ev === null) return;
+      rec.mark(code);
+      handle(ev);
+    }
     let bits = [];
     const vel = { x: 0, y: 0 };
     let shake = 0, idleY = 0, newBestShown = false;
@@ -504,6 +517,7 @@
 
     function toReady() {
       if (paused || counting) finishPause();
+      boosts.close();
       stopCelebrate();
       clearField();
       sim = null; rec = null; acc = 0;
@@ -524,6 +538,7 @@
 
     function toMenu() {
       if (paused || counting) finishPause();
+      boosts.close();
       stopCelebrate();
       if (root.SkimAudio) { root.SkimAudio.setEngine(false, 0, false); root.SkimAudio.setZone(0); }
       clearField();
@@ -551,7 +566,7 @@
     }
 
     function pause() {
-      if (state !== "playing") return;
+      if (state !== "playing" || boosts.isOpen()) return;   // a pick already holds the world still
       if (counting) { clearTimeout(countTimer); counting = false; hud.countdown.className = ""; }   // paused again mid-countdown
       else if (paused) return;
       paused = true;
@@ -613,6 +628,7 @@
 
     function die() {
       state = "dead";
+      boosts.close();
       document.body.classList.remove("dashing", "slowmo");
       bannerTimer = 0;
       hud.zoneBanner.style.opacity = 0;
@@ -764,6 +780,18 @@
       setText(hud.distM, m.toLocaleString() + " m");
       setText(hud.speed, "x" + ((speed || G.baseSpeed) / G.baseSpeed).toFixed(1));
       setText(hud.zoneLabel, zoneText(root.SkimTraits.zoneAt(m)));
+      // XP towards the next boost card, and shields
+      const cards = !!(sim && sim.cardsOn) && state !== "menu";
+      setDisplay(hud.xpBox, cards);
+      if (cards) {
+        const lo = sim.prevPickAt(), hi = sim.nextPickAt(), f = hi === Infinity ? 1 : clamp((sim.xp() - lo) / (hi - lo), 0, 1);
+        setText(hud.xpLabel, "BOOST " + (sim.state.cardsDone + 1));
+        const w = (f * 100).toFixed(1) + "%";
+        if (hud.xpBar._w !== w) { hud.xpBar._w = w; hud.xpBar.style.width = w; }
+        const sh = sim.state.shields;
+        hud.shieldBox.classList.toggle("on", sh > 0);
+        setText(hud.shields, String(sh));
+      } else hud.shieldBox.classList.remove("on");
       // Passing your best distance: celebrate once per run
       const value = pts;
       if (state === "playing" && !newBestShown && setup.bestToBeat > 0 && value > setup.bestToBeat) {
@@ -824,6 +852,7 @@
     function flySteps(dt) {
       acc += Math.min(dt, 0.25);   // after a long stall (a background tab), don't race through seconds of steps at once
       while (acc >= DT && state === "playing") {
+        if (sim.picking()) { acc = 0; break; }   // waiting for a boost card
         acc -= DT;
         // Where everything was before this step, to draw in between
         const st = sim.state;
@@ -834,7 +863,7 @@
         rec.push(q.qx, q.qy);
         handle(sim.step(q.qx, q.qy) || []);
       }
-      alpha = state === "playing" ? acc / DT : 1;
+      alpha = state === "playing" && !sim.picking() ? acc / DT : 1;
       player.position.x = lerp(sim.state.px, sim.state.x);
       player.position.y = lerp(sim.state.py, sim.state.y);
     }
@@ -851,7 +880,21 @@
           hud.near.style.opacity = 1;
           shake = Math.max(shake, 0.08);
         } else if (e.e === "dead") { die(); return; }
-        else {
+        else if (e.e === "pick") {
+          for (const k in keys) keys[k] = false;
+          vel.x = vel.y = 0;
+          if (root.SkimAudio) root.SkimAudio.setEngine(false, 0, false);
+          sfx("newBest");
+          boosts.open(e.hand, e.number);
+        } else if (e.e === "reroll") boosts.rerolled(e.hand);
+        else if (e.e === "picked") {
+          // the run goes on: what was ahead is cleared, with a flash
+          boosts.close();
+          flashTimer = 0.5; shake = Math.max(shake, 0.2);
+          acc = 0; clock.getDelta();
+          pickups.onEvent(e);
+        } else {
+          if (e.e === "shieldHit") { shake = Math.max(shake, 0.25); hud.shieldBox.classList.remove("hit"); void hud.shieldBox.offsetWidth; hud.shieldBox.classList.add("hit"); }
           if (e.e === "lifeUsed") shake = Math.max(shake, 0.35);
           if (e.e === "power" && e.type === "nova") { flashTimer = 0.5; shake = Math.max(shake, 0.2); }
           pickups.onEvent(e);
@@ -1014,6 +1057,7 @@
       requestAnimationFrame(frame);
       const raw = clock.getDelta();
       if (paused) { renderer.render(scene, camera); return; }   // frozen while paused and during the countdown
+      if (boosts.isOpen()) { boosts.tick(raw); renderer.render(scene, camera); return; }   // frozen while a boost card is picked
       trackPerformance(raw);
       update(Math.min(raw, 0.05));
       renderer.render(scene, camera);

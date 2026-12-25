@@ -11,28 +11,29 @@
 <meta property="og:image" content="logo-512.png">
 <!-- Start downloading three.js and every game script at once (they still run in order, below) -->
 <link rel="preconnect" href="https://cdnjs.cloudflare.com">
-<link rel="preload" as="script" href="vendor/three.min.js?v=20261223y">
-<link rel="preload" as="script" href="js/config.js?v=20261223y">
-<link rel="preload" as="script" href="js/traits.js?v=20261223y">
-<link rel="preload" as="script" href="js/sim.js?v=20261223y">
-<link rel="preload" as="script" href="js/quests.js?v=20261223y">
-<link rel="preload" as="script" href="js/demo.js?v=20261223y">
-<link rel="preload" as="script" href="js/audio.js?v=20261223y">
-<link rel="preload" as="script" href="js/art.js?v=20261223y">
-<link rel="preload" as="script" href="js/yeti-art.js?v=20261223y">
-<link rel="preload" as="script" href="js/showcase.js?v=20261223y">
-<link rel="preload" as="script" href="js/looks.js?v=20261223y">
-<link rel="preload" as="script" href="js/card.js?v=20261223y">
-<link rel="preload" as="script" href="js/scenery.js?v=20261223y">
-<link rel="preload" as="script" href="js/pickups.js?v=20261223y">
-<link rel="preload" as="script" href="js/game.js?v=20261223y">
-<link rel="preload" as="script" href="js/wallet.js?v=20261223y">
-<link rel="preload" as="script" href="js/ui.js?v=20261223y">
+<link rel="preload" as="script" href="vendor/three.min.js?v=20261225a">
+<link rel="preload" as="script" href="js/config.js?v=20261225a">
+<link rel="preload" as="script" href="js/traits.js?v=20261225a">
+<link rel="preload" as="script" href="js/sim.js?v=20261225a">
+<link rel="preload" as="script" href="js/quests.js?v=20261225a">
+<link rel="preload" as="script" href="js/demo.js?v=20261225a">
+<link rel="preload" as="script" href="js/audio.js?v=20261225a">
+<link rel="preload" as="script" href="js/art.js?v=20261225a">
+<link rel="preload" as="script" href="js/yeti-art.js?v=20261225a">
+<link rel="preload" as="script" href="js/showcase.js?v=20261225a">
+<link rel="preload" as="script" href="js/looks.js?v=20261225a">
+<link rel="preload" as="script" href="js/card.js?v=20261225a">
+<link rel="preload" as="script" href="js/scenery.js?v=20261225a">
+<link rel="preload" as="script" href="js/pickups.js?v=20261225a">
+<link rel="preload" as="script" href="js/boosts.js?v=20261225a">
+<link rel="preload" as="script" href="js/game.js?v=20261225a">
+<link rel="preload" as="script" href="js/wallet.js?v=20261225a">
+<link rel="preload" as="script" href="js/ui.js?v=20261225a">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&family=Chakra+Petch:wght@500;600;700&display=swap" media="print" onload="this.media='all'">
 <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&family=Chakra+Petch:wght@500;600;700&display=swap"></noscript>
-<link rel="stylesheet" href="css/style.css?v=20261223y">
+<link rel="stylesheet" href="css/style.css?v=20261225a">
 </head>
 <body>
 <!-- In-game HUD -->
@@ -58,9 +59,10 @@
   <button id="hudFsBtn" class="ghost fs-btn" title="Full screen (F)"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="fs-open" d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/><path class="fs-close" d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg></button>
   <div id="nearMiss">NEAR MISS +50</div>
   <div id="dustBox">
-    <div class="dust-row"><span class="dust-gem"></span><span id="dustCount">0/100</span><span class="lives">LIVES <b id="livesCount">0</b></span></div>
+    <div class="dust-row"><span class="dust-gem"></span><span id="dustCount">0/100</span><span class="lives">LIVES <b id="livesCount">0</b></span><span id="shieldBox" title="Energy shields: each takes a hit for you"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 5l15 6v11c0 10-7 17-15 21C16 39 9 32 9 22V11z"/></svg><b id="shieldCount">0</b></span></div>
     <div class="dust-track"><div id="dustBar"></div></div>
   </div>
+  <div id="xpBox"><span id="xpLabel">BOOST 1</span><div class="xp-track"><div id="xpBar"></div></div></div>
   <div id="powerBar"></div>
   <div id="pickupPop"></div>
   <div id="questToast"></div>
@@ -69,6 +71,14 @@
   <div id="msg"></div>
 </div>
 <div id="flash"></div>
+<!-- Boost cards: a pick of 1 of 3, earned with XP during a run (js/boosts.js) -->
+<div id="boostCards" role="dialog" aria-label="Pick a boost">
+  <h2 id="bcTitle">PICK A BOOST</h2>
+  <div id="bcHand"></div>
+  <div id="bcTimer" class="bc-timer" aria-hidden="true"><div class="bc-tbar"><i id="bcTFill"></i></div><span id="bcTNum">10</span></div>
+  <div class="bc-rolls"><button id="bcReroll" class="ghost"></button><button id="bcSkip" class="ghost">Skip</button></div>
+  <p class="bc-hint">Tap a card · keys 1, 2, 3 · R to reroll · S to skip</p>
+</div>
 <div id="badgeReveal" aria-live="polite"></div>
 <!-- New high score: a full-screen moment before the game over card (a panel, so the game's keys and taps wait) -->
 <div id="hsScreen" class="panel" role="dialog" aria-label="New high score">
@@ -252,17 +262,23 @@
           <p class="how-note">Pickups start after 10 seconds. Grab a power-up that is already running and it lasts longer.</p>
         </section>
         <section class="how-page">
-          <div class="how-kicker">4 · ZONES</div>
-          <div id="howZones" class="how-zones"></div>
-          <p class="how-note">Fly through the warp gate into each new zone. After the Milky Way the loop starts again, and every zone lasts longer than the last.</p>
+          <div class="how-kicker">4 · BOOST CARDS</div>
+          <p class="how-note how-lead">Flying earns XP: <b>1 a metre</b>, <b>10 a near miss</b>, <b>2 a Stardust</b>. Fill the <b>BOOST</b> bar and the run stops for a moment: <b>pick 1 of 3 cards</b>, or <b>reroll</b> the hand once for free. Each boost needs a bit more XP than the last.</p>
+          <div id="howBoosts" class="how-pickups"></div>
+          <p class="how-note">You have 10 seconds to pick (keys 1, 2, 3 · R to reroll · S to skip). The run goes on with what's ahead cleared. Cards never make the rocket faster, and every pick is in the run's replay.</p>
         </section>
         <section class="how-page">
-          <div class="how-kicker">5 · YOUR YETI &amp; LOFI</div>
+          <div class="how-kicker">5 · ZONES</div>
+          <div id="howZones" class="how-zones"></div>
+          <p class="how-note">Zones are short: fly through the warp gate into a new one after 1:00, 2:15, 4:00 and 6:30. After the Milky Way the loop starts again, and each zone lasts a little longer than the last.</p>
+        </section>
+        <section class="how-page">
+          <div class="how-kicker">6 · YOUR YETI &amp; LOFI</div>
           <div id="howModes" class="how-modes"></div>
           <p class="how-note">A Yeti and a LOFI badge are looks, not power-ups: every rocket flies exactly the same.</p>
         </section>
         <section class="how-page">
-          <div class="how-kicker">6 · QUESTS &amp; STREAK</div>
+          <div class="how-kicker">7 · QUESTS &amp; STREAK</div>
           <div id="howStreak" class="how-visual how-streak"></div>
           <ul class="how-points">
             <li><b>Quests:</b> 3 dailies (easy, medium, hard) and 1 weekly. Each one earns a badge.</li>
@@ -273,7 +289,7 @@
           </ul>
         </section>
         <section class="how-page">
-          <div class="how-kicker">7 · ON SUI</div>
+          <div class="how-kicker">8 · ON SUI</div>
           <div id="howChain" class="how-visual how-chain"></div>
           <ul class="how-points">
             <li>Tap <b>Connect</b> (top right on the home screen) and approve in your Sui wallet (Slush, Suiet, Phantom...). Signing in is free and sends nothing. You get a pilot name; tap it to change it. Any Mystic Yetis in the wallet appear as your pilots.</li>
@@ -284,7 +300,7 @@
           </ul>
         </section>
         <section class="how-page">
-          <div class="how-kicker">8 · THE RUN LOG</div>
+          <div class="how-kicker">9 · THE RUN LOG</div>
           <div id="howLog" class="how-visual how-chain"></div>
           <ul class="how-points">
             <li><b>Every run is recorded on Sui</b>: Cruise, Cup, and runs without a wallet too (guests, judges, test flights and Cup practice, as <b>demo</b> runs). No wallet step and no gas for you: the game's server pays.</li>
@@ -421,14 +437,14 @@ window.addEventListener("error", function (e) {
 });
 function loadScript(src, ok, fail) {
   var s = document.createElement("script");
-  s.src = src + (/^https?:/.test(src) ? "" : "?v=20261223y"); s.onload = ok; s.onerror = fail;
+  s.src = src + (/^https?:/.test(src) ? "" : "?v=20261225a"); s.onload = ok; s.onerror = fail;
   s.async = false;   // fetched alongside the others, but run in the order added
   document.head.appendChild(s);
   return s;
 }
 // All the game's scripts are fetched at once (not one after another) and run in order; the game starts when they
 // and three.js are in. If three.js can't load from this site, a copy from cdnjs is tried.
-var GAME = ["js/config.js", "js/traits.js", "js/sim.js", "js/quests.js", "js/demo.js", "js/audio.js", "js/art.js", "js/yeti-art.js", "js/showcase.js", "js/looks.js", "js/card.js", "js/scenery.js", "js/pickups.js", "js/game.js", "js/wallet.js", "js/ui.js"];
+var GAME = ["js/config.js", "js/traits.js", "js/sim.js", "js/quests.js", "js/demo.js", "js/audio.js", "js/art.js", "js/yeti-art.js", "js/showcase.js", "js/looks.js", "js/card.js", "js/scenery.js", "js/pickups.js", "js/boosts.js", "js/game.js", "js/wallet.js", "js/ui.js"];
 var waiting = GAME.length + 1, started = false;
 function oneIn() {
   if (--waiting > 0 || started) return;

@@ -4,6 +4,7 @@
  */
 (function (root) {
   const cfg = root.SkimConfig, T = root.SkimTraits, Art = root.SkimArt, Looks = root.SkimLooks, Demo = root.SkimDemo;
+  const RULES = root.SkimSim.RULES_NOW;   // the game rules this page flies by (the server replays each run under its own)
   const $ = id => document.getElementById(id);
   const BEST_KEY = "skimlarkBest", PILOT_KEY = "skimlarkPilot", NAME_KEY = "skimlarkName", TOKEN_KEY = "skimlarkToken", ADDR_KEY = "skimlarkAddr", CHAIN_NAME_KEY = "skimlarkChainName";
   const MODE_KEY = "skimlarkMode", PAY_KEY = "skimlarkPrizePay";
@@ -242,7 +243,7 @@
 
   // ---------- How to play: five swipeable pages ----------
   let howPage = 0, howBuilt = false;
-  const HOW_PAGES = 8;
+  const HOW_PAGES = 9;
   function openHow() {
     if (!howBuilt) { buildHow(); howBuilt = true; }
     goHow(0, true);
@@ -295,13 +296,21 @@
       [canvasImg(bubble("mystery"), "pk-ic"), TYPES.mystery.name, "A random power-up."],
     ];
     $("howPickups").innerHTML = items.map(([ic, n, d]) => '<div class="pk">' + ic + '<div><div class="pk-n">' + esc(n) + '</div><div class="pk-d">' + esc(d) + "</div></div></div>").join("");
-    // Page 4: the zones as a path, with their real lengths
+    // Page 4: the boost cards, as the pick screen shows them, rarest last
+    const B = root.SkimBoosts, order = { common: 0, rare: 1, epic: 2 };
+    $("howBoosts").innerHTML = root.SkimSim.CARDS.slice().sort((a, b) => order[a.rarity] - order[b.rarity]).map(c => {
+      const k = B.CARDS[c.id];
+      return '<div class="pk bk" style="--rc:' + k.glow + '">' + B.icon(c.id, "pk-ic bk-ic") + '<div><div class="pk-n" style="color:' + k.glow + '">' + esc(k.name) +
+        ' <span class="bk-r bk-' + c.rarity + '">' + c.rarity + '</span></div><div class="pk-d">' + esc(k.text) + "</div></div></div>";
+    }).join("");
+    // Page 5: the zones as a path, with their real lengths
+    const clockOf = min => { const sec = Math.round(min * 60); return Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0"); };   // 1.25 min: "1:15"
     const ZC = { outer: "#7a8cff", belt: "#d8a46a", drift: "#3ad0ff", deep: "#b04cff", milky: "#ffd27a" };
     const ZD = { outer: "Open space. A balanced mix to warm up.", belt: "A packed asteroid field, with big rocks.", drift: "Debris that drifts hard sideways.",
       deep: "Darker, and you see less far ahead.", milky: "The finale: everything moves." };
     $("howZones").innerHTML = cfg.game.zones.map((z, k) => '<div class="zn" style="--zc:' + ZC[z.id] + '"><div class="zn-dot">' + (k + 1) + '</div><div class="zn-body"><div class="zn-n">' +
-      esc(z.name) + ' <span class="zn-t">' + T.zoneMinutes(k) + ' min</span></div><div class="zn-d">' + esc(ZD[z.id] || "") + "</div></div></div>").join("");
-    // Page 5: pilots are Mystic Yetis
+      esc(z.name) + ' <span class="zn-t">' + clockOf(T.zoneMinutes(k)) + '</span></div><div class="zn-d">' + esc(ZD[z.id] || "") + "</div></div></div>").join("");
+    // Page 6: pilots are Mystic Yetis
     $("howModes").innerHTML =
       '<div class="md" style="--pc:#9fd8ff"><div class="md-n" style="color:#9fd8ff">MYSTIC YETIS</div><ul>' +
       "<li><b>Connect</b> the wallet that holds your Mystic Yetis. Every Yeti in it shows up on the home screen, kiosk ones too.</li>" +
@@ -318,11 +327,11 @@
       "<li><b>Cup:</b> the weekly LOFI Cup, for <b>Mystic Yeti holders</b> (you fly one of your Yetis). Each run has a small <b>LOFI</b> entry fee on Sui mainnet. Plain runs: no streak lives, no quests. Your best single run counts.</li>" +
       "<li>The <b>top 10</b> of the Cup board share the week's prize: 30 · 20 · 12 · 8 · 6 · 6 · 5 · 5 · 4 · 4%.</li>" +
       "<li>Pick the mode above <b>PLAY</b>. <b>Ranks</b> has a tab for each weekly board; <b>Prize</b> shows the prize and who's winning.</li></ul></div>";
-    // Page 6: a sample streak, 4 days in, with the day-6 reward ahead
+    // Page 7: a sample streak, 4 days in, with the day-6 reward ahead
     $("howStreak").innerHTML = '<div class="hs-top">' + bigFlame(4, false) + '<div class="qs-big">4<span>DAY STREAK</span></div></div>' +
       '<div class="road">' + [4, 5, 6].map(d => '<div class="rd' + (d === 4 ? " lit" : "") + (d === 5 ? " today" : "") + (d === 6 ? " reward" : "") + '">' +
         (d === 6 ? '<div class="rd-gift">' + G(HEART) + "<b>+" + Q.streakLives(6) + "</b></div>" : G(Q.GLYPH_PATHS.flame)) + '<span class="rd-d">' + (d === 5 ? "TODAY" : "DAY " + d) + "</span></div>").join("") + "</div>";
-    // Page 7: Sui in three pictures: connect, play, save on-chain
+    // Page 8: Sui in three pictures: connect, play, save on-chain
     $("howLog").innerHTML = '<div class="hw hw-sm"><div class="hw-b">1<span>You fly</span></div><i>›</i><div class="hw-b">2<span>Server replays</span></div><i>›</i><div class="hw-b">3<span>Replay on Walrus</span></div><i>›</i><div class="hw-b">4<span>Recorded on Sui</span></div></div>';
     // The live run log on the explorer, once the server says it's on
     getConf().then(c => { if (c && c.runLog) { const a = $("howRunLog"); a.href = (c.explorer || "https://suiscan.xyz/testnet") + "/object/" + c.runLog.object; a.style.display = ""; } }).catch(() => null);
@@ -753,7 +762,7 @@
     const prize = S.runMode === "prize";
     S.runStatus = { text: prize ? "Checking your run fee on Sui mainnet..." : "Checking in with the Ranks...", kind: "" };
     renderReady();
-    const call = apiCall("/run/start", prize ? { pilot: S.pilot, mode: "prize", payment: S.prizePay } : { pilot: S.pilot }, S.token);
+    const call = apiCall("/run/start", Object.assign({ pilot: S.pilot, rules: RULES }, prize ? { mode: "prize", payment: S.prizePay } : {}), S.token);
     S.sessionWait = { req, promise: call.then(r => r.runId, () => null) };
     S.sessionPending = true;
     try {
@@ -791,7 +800,7 @@
       return;
     }
     try {
-      const r = await Promise.race([apiCall("/run/demo", { pilot: S.pilot, bankLives: S.bankLives || 0, mode: S.runMode }, S.token),
+      const r = await Promise.race([apiCall("/run/demo", { pilot: S.pilot, bankLives: S.bankLives || 0, mode: S.runMode, rules: RULES }, S.token),
         new Promise(res => setTimeout(() => res(null), 3000))]);
       if (req === S.sessionReq && r && r.runId && game.state === "ready" && S.startedReq !== req) {
         game.configure({ seed: r.seed, bankLives: r.bankLives });

@@ -170,7 +170,7 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
   async function startRun(req) {
     const id = needPilot(req);
     if (!(await store.read(pilotKey(id))).value?.name) throw new HttpError(403, "Pick a pilot name first");
-    const { pilot, mode, payment } = await body(req);
+    const { pilot, mode, payment, rules } = await body(req);
     let p = "rocket", yeti = null;
     const y = typeof pilot === "string" && pilot.match(YETI_RE);
     // The Ranks and the Cup are for Mystic Yeti holders: a ranked run (Cruise or Cup) is flown by one of the wallet's
@@ -196,7 +196,7 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
     const seed = crypto.randomBytes(16).toString("hex");
     const bank = prize ? 0 : Math.max(0, Math.floor(((await store.read(questKey(id))).value || {}).lives || 0));
     // The run id is a signed ticket (who, which pilot, when, which mode, the seed), so any server instance can check it later
-    const runId = sign({ k: "run", id, p, yo: yeti && yeti.id ? String(yeti.id) : undefined, t0: now(), exp: now() + RUN_TTL, sd: seed, bk: bank, ...(prize ? { m: "prize", w: prize.week, pay: prize.digest } : {}) });
+    const runId = sign({ k: "run", id, p, yo: yeti && yeti.id ? String(yeti.id) : undefined, t0: now(), exp: now() + RUN_TTL, sd: seed, bk: bank, rv: rulesOf(rules), ...(prize ? { m: "prize", w: prize.week, pay: prize.digest } : {}) });
     if (prize && !(await store.create("pay/" + prize.digest, { id, week: prize.week, runId, at: now() }))) {
       // claimed at the same moment by another request: that one's run is the run for this payment
       const a = await prizeRunFor(id, prize.digest);
@@ -237,6 +237,9 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
   // The replay referee: the run is flown again here, from its seed and the rocket's recorded path, through the game's
   // own rules (public/js/sim.js). Distance, near misses, pickups and lives all come from this replay; what the game
   // reports is only compared with it. Returns { rp, path } or { reason }.
+  // The game rules a run is flown by (sim.js): the page says which it runs, and the run's ticket keeps it, so a page
+  // opened before an update (older rules) is still replayed under the rules it really flew by
+  const rulesOf = (v) => (Number(v) === 2 ? 2 : 1);
   function replayPath(r, b) {
     if (!r.sd) return { reason: "This run started on an older version of the game. Refresh and fly again" };
     let path;
@@ -245,7 +248,7 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
       path = Buffer.from(b.path, "base64");
       if (b.z) path = zlib.gunzipSync(path, { maxOutputLength: Sim.MAX_STEPS * 2 });
     } catch { return { reason: "The run's path is missing or unreadable" }; }
-    const rp = replay(r.sd, r.bk || 0, new Uint8Array(path.buffer, path.byteOffset, path.length));
+    const rp = replay(r.sd, r.bk || 0, new Uint8Array(path.buffer, path.byteOffset, path.length), r.rv || 1);
     if (!rp.ok) return { reason: rp.reason };
     if (rp.durationMs > now() - r.t0 + CLOCK_SLACK) return { reason: "The run is longer than the time since it started" };
     if (rp.extraSteps > 1) return { reason: "The replay crashed before the run ended (step " + rp.steps + "): the run doesn't match its world" };
@@ -264,6 +267,7 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
     const who = yetiOf(ship, yo, mode === "demo");
     return { runId: runHex, player, mode, week, name, ship: who.ship, pilot: ship, yeti: who.yeti, meters: rp.meters, nearMisses: rp.nearMisses, points, durationMs: rp.durationMs, steps: rp.steps,
       stardust: rp.stardust, powerups: rp.powerups, horns: rp.horns, livesUsed: rp.livesUsed, bankLives: bk || 0, bankLivesUsed: rp.bankLivesUsed, seed: rp.seed,
+      rules: rp.rules || 1, boosts: rp.boosts || [],
       pathHash: crypto.createHash("sha256").update(path).digest("hex"), path: gz.length <= 900_000 ? gz : null, finishedMs: now() };
   };
 
@@ -287,7 +291,7 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
     const seed = crypto.randomBytes(16).toString("hex");
     const pilot = typeof b.pilot === "string" && /^[a-z0-9_-]{1,24}$/i.test(b.pilot) ? b.pilot : "lofi";
     const bank = Math.max(0, Math.min(9, Math.floor(Number(b.bankLives) || 0)));
-    const runId = sign({ k: "demo", id: id || null, p: pilot, t0: now(), exp: now() + RUN_TTL, sd: seed, bk: bank, m: b.mode === "prize" ? "prize" : "free" });
+    const runId = sign({ k: "demo", id: id || null, p: pilot, t0: now(), exp: now() + RUN_TTL, sd: seed, bk: bank, rv: rulesOf(b.rules), m: b.mode === "prize" ? "prize" : "free" });
     return { runId, seed, bankLives: bank, demo: true };
   }
   async function finishDemo(b, r) {
@@ -387,7 +391,7 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
   // A run's Walrus file, signed by the referee: the same fields always give the same bytes (and so the same blob id)
   function docBytes(fields) {
     const doc = { v: 2, game: "space-surf", network: NETWORK, arcade: ARCADE || null, runLog: LOG.object || null, ...fields,
-      pathFormat: fields.path ? "gzip, then 2 signed bytes per 1/60 s step: the rocket's move along x and y in hundredths (replay with public/js/sim.js)" : undefined,
+      pathFormat: fields.path ? "gzip, then 2 signed bytes per 1/60 s step: the rocket's move along x and y in hundredths; the pair (-128, n) is a boost card action (0-2 pick, 3 skip, 4 reroll). Replay with public/js/sim.js under the record's rules version" : undefined,
       referee: referee.publicHex };
     const sig = crypto.sign(null, Buffer.from(JSON.stringify(doc)), referee.privateKey).toString("hex");
     return Buffer.from(JSON.stringify({ record: doc, sig }));
