@@ -8,6 +8,38 @@ Every run you fly is checked for cheating and saved on a public blockchain (Sui)
 
 ---
 
+## The game at a glance
+
+```mermaid
+flowchart TB
+    Start(["🌐 Open the game<br/>the tour pops up"]) --> Rider
+
+    Rider{"🧑‍🚀 Who rides the rocket?"}
+    Rider -- "no wallet / guest" --> Lofi["🎧 Lofi the Yeti"]
+    Rider -- "wallet with a Mystic Yeti" --> Yeti["🟣 Your own Mystic Yeti,<br/>drawn from its traits"]
+    Lofi --> Fly
+    Yeti --> Fly
+
+    subgraph Fly["🚀 Fly: steer, dodge rocks, it keeps getting faster"]
+        direction LR
+        Z1["Outer Space"] -- "🌀 warp gate" --> Z2["Asteroid Belt"]
+        Z2 -- "🌀 warp gate" --> Z3["Galactic Drift"]
+        Z3 -- "🌀 warp gate" --> Z4["Deep Cosmic Zone"]
+        Z4 -- "🌀 warp gate" --> Z5["Milky Way"]
+        Z5 -. "loops back" .-> Z1
+    end
+
+    Help["What helps you on the way<br/>✨ Stardust: 100 = an extra life<br/>📯 Golden Horn: rare, worth 50 Stardust<br/>⚡ Power-ups: Dash, Magnet, Slow-Mo, Nova, Radar, Mystery Box<br/>🃏 Boost cards: pick 1 of 3, one free reroll"]
+    Help -.-> Fly
+
+    Fly -- "💥 crash: the run ends" --> Check["🧑‍⚖️ The referee replays<br/>every move to check it"]
+    Check --> Saved["⛓️ Saved on Sui<br/>replay file on Walrus"]
+    Saved --> Cruise["🏁 Cruise: weekly leaderboard,<br/>quests, streaks, badges"]
+    Saved --> Cup["🏆 Cup: top 10 share<br/>the weekly LOFI prize"]
+```
+
+---
+
 ## How to play
 
 1. Open the game. A short tour pops up: tap **Fly now**.
@@ -53,7 +85,8 @@ flowchart LR
     D --> E["🏆 Leaderboard<br/>and prizes"]
 ```
 
-1. **You fly.** The game writes down every move your rocket makes.
+1. **You fly.** Lofi (or your own Mystic Yeti) rides the rocket through five zones, joined by warp gates. The game
+   writes down every move your rocket makes, and every boost card you pick.
 2. **The referee checks it.** Our server plays your exact moves again in the same world. If the moves don't
    work (for example, the rocket moves impossibly fast, or the score was edited), the run is thrown out.
 3. **It's saved forever.** The checked run is recorded on **Sui** (a public blockchain, like a shared
