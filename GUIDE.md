@@ -3,7 +3,7 @@
 **Space Surf is a game where you fly a rocket through space and dodge rocks for as long as you can.**
 Every run you fly is checked for cheating and saved on a public blockchain (Sui), so scores can be trusted.
 
-▶ **Play:** https://space-surf.vercel.app (no wallet needed to try it)
+▶ **Play:** https://space-surf.vercel.app
 ▶ **Watch:** [3-minute demo video](https://www.youtube.com/watch?v=nBag4Rc6hZk)
 
 ---
@@ -37,7 +37,7 @@ flowchart TB
 
 ## How to play
 
-1. Open the game. A short tour pops up: tap **Fly now**.
+1. Open the game, connect your Sui wallet and pick one of your Mystic Yetis. Press **PLAY**.
 2. Move the mouse (or drag your finger on a phone) to steer the rocket.
 3. Dodge the rocks. The game gets faster the longer you survive.
 4. When the rocket crashes, the run ends and you see your score.
