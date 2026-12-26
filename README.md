@@ -48,13 +48,8 @@ has **No wallet? Play as guest** under PLAY and a **Tour** button at the bottom.
 
 ```mermaid
 flowchart TB
-    Start(["🌐 Open the game<br/>the tour pops up"]) --> Rider
-
-    Rider{"🧑‍🚀 Who rides the rocket?"}
-    Rider -- "no wallet / guest" --> Lofi["🎧 Lofi the Yeti"]
-    Rider -- "wallet with a Mystic Yeti" --> Yeti["🟣 Your own Mystic Yeti,<br/>drawn from its traits"]
-    Lofi --> Fly
-    Yeti --> Fly
+    Start(["🌐 Open the game and<br/>connect your Sui wallet"]) --> Yeti
+    Yeti["🟣 Your own Mystic Yeti<br/>rides the rocket"] --> Fly
 
     subgraph Fly["🚀 Fly: steer, dodge rocks, it keeps getting faster"]
         direction LR

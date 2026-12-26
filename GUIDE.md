@@ -12,13 +12,8 @@ Every run you fly is checked for cheating and saved on a public blockchain (Sui)
 
 ```mermaid
 flowchart TB
-    Start(["🌐 Open the game<br/>the tour pops up"]) --> Rider
-
-    Rider{"🧑‍🚀 Who rides the rocket?"}
-    Rider -- "no wallet / guest" --> Lofi["🎧 Lofi the Yeti"]
-    Rider -- "wallet with a Mystic Yeti" --> Yeti["🟣 Your own Mystic Yeti,<br/>drawn from its traits"]
-    Lofi --> Fly
-    Yeti --> Fly
+    Start(["🌐 Open the game and<br/>connect your Sui wallet"]) --> Yeti
+    Yeti["🟣 Your own Mystic Yeti<br/>rides the rocket"] --> Fly
 
     subgraph Fly["🚀 Fly: steer, dodge rocks, it keeps getting faster"]
         direction LR
@@ -85,7 +80,7 @@ flowchart LR
     D --> E["🏆 Leaderboard<br/>and prizes"]
 ```
 
-1. **You fly.** Lofi (or your own Mystic Yeti) rides the rocket through five zones, joined by warp gates. The game
+1. **You fly.** Your Mystic Yeti rides the rocket through five zones, joined by warp gates. The game
    writes down every move your rocket makes, and every boost card you pick.
 2. **The referee checks it.** Our server plays your exact moves again in the same world. If the moves don't
    work (for example, the rocket moves impossibly fast, or the score was edited), the run is thrown out.
