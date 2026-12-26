@@ -45,6 +45,35 @@ Walrus, and your own Mystic Yetis (read from mainnet, same address) as pilots. W
 has **No wallet? Play as guest** under PLAY and a **Tour** button at the bottom.
 
 ## How to play (2 minutes)
+
+```mermaid
+flowchart TB
+    Start(["🌐 Open the game<br/>the tour pops up"]) --> Rider
+
+    Rider{"🧑‍🚀 Who rides the rocket?"}
+    Rider -- "no wallet / guest" --> Lofi["🎧 Lofi the Yeti"]
+    Rider -- "wallet with a Mystic Yeti" --> Yeti["🟣 Your own Mystic Yeti,<br/>drawn from its traits"]
+    Lofi --> Fly
+    Yeti --> Fly
+
+    subgraph Fly["🚀 Fly: steer, dodge rocks, it keeps getting faster"]
+        direction LR
+        Z1["Outer Space"] -- "🌀 warp gate" --> Z2["Asteroid Belt"]
+        Z2 -- "🌀 warp gate" --> Z3["Galactic Drift"]
+        Z3 -- "🌀 warp gate" --> Z4["Deep Cosmic Zone"]
+        Z4 -- "🌀 warp gate" --> Z5["Milky Way"]
+        Z5 -. "loops back" .-> Z1
+    end
+
+    Help["What helps you on the way<br/>✨ Stardust: 100 = an extra life<br/>📯 Golden Horn: rare, worth 50 Stardust<br/>⚡ Power-ups: Dash, Magnet, Slow-Mo, Nova, Radar, Mystery Box<br/>🃏 Boost cards: pick 1 of 3, one free reroll"]
+    Help -.-> Fly
+
+    Fly -- "💥 crash: the run ends" --> Check["🧑‍⚖️ The referee replays<br/>every move to check it"]
+    Check --> Saved["⛓️ Saved on Sui<br/>replay file on Walrus"]
+    Saved --> Cruise["🏁 Cruise: weekly leaderboard,<br/>quests, streaks, badges"]
+    Saved --> Cup["🏆 Cup: top 10 share<br/>the weekly LOFI prize"]
+```
+
 1. Open **https://space-surf.vercel.app**, pick a pilot and press **CONNECT & PLAY** (or **No wallet? Play as guest**). A
    Sui wallet is needed for the Ranks, because ranked runs are saved on-chain.
 2. Steer with the mouse, touch or arrow keys. Dodge asteroids and debris; the speed keeps rising.
