@@ -64,7 +64,6 @@ flowchart TB
 | Who wins | Bragging rights | The top 10 players of the week share the prize |
 
 The game is made for **Mystic Yeti** owners (an NFT collection): your own Yeti rides the rocket.
-Anyone can still try it for free as a guest.
 
 ---
 
