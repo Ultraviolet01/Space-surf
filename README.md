@@ -10,6 +10,7 @@ quests and 26 badges on-chain.
 | | |
 |---|---|
 | **Play** | https://space-surf.vercel.app (no wallet needed: the judges' tour opens on the first visit) |
+| **New here?** | Read [Space Surf, in plain words](GUIDE.md): a 3-minute, no-jargon guide |
 | **Demo video** | https://www.youtube.com/watch?v=nBag4Rc6hZk |
 | **Code** | https://github.com/Ultraviolet01/Space-surf |
 | **Network** | Sui testnet + Walrus testnet (free to play and to store; mainnet is one setting away, see below) |
