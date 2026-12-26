@@ -9,11 +9,13 @@ quests and 26 badges on-chain.
 
 | | |
 |---|---|
-| **Play** | https://space-surf.vercel.app |
-| **Code** | https://github.com/Ultraviolet01/space-surf |
+| **Play** | https://space-surf.vercel.app (no wallet needed: the judges' tour opens on the first visit) |
+| **Demo video** | https://www.youtube.com/watch?v=nBag4Rc6hZk |
+| **Code** | https://github.com/Ultraviolet01/Space-surf |
 | **Network** | Sui testnet + Walrus testnet (free to play and to store; mainnet is one setting away, see below) |
 | **Package / Arcade object** | `0x4630841d68a3e999abb75d76b4377d71931f9e51745f2a9f7e81607d6cba7bc5` / `0x63e151cfd98d69a017fec1e8aba90872eceb10c00c834bc7f5ed4aadd1169b72` |
 | **Run log (every ranked and demo run)** | package `0x635c614ecc78b668758bb88e40f7a44d296f04f1504ece6b4d5091b48b367d92`, RunLog object [`0x857fc9a4…5333fa`](https://suiscan.xyz/testnet/object/0x857fc9a43663b515c0adeb75f6eea7f9ca27103289aead927ecb343dbe5333fa), recorded by `0x7298a86b…1df405` |
+| **LOFI Cup prize pool (Sui mainnet)** | package `0x2d28129a3fd0758c8479132a0817b14d0e3f008004629eeb3c70e0dc28e5e38d`, pool `0xaeb516b1f79af13336ea72cb9d40dbed40a9e095f5716b4e00587e0cfe62197c` |
 
 > **Short description:** Space Surf is an arcade space-dodge game whose leaderboard lives in a Sui Move contract. A
 > server referee replays every ranked run from its seed and the rocket's recorded path, stores the full run record on Walrus and signs a ticket
@@ -23,15 +25,19 @@ quests and 26 badges on-chain.
 ---
 
 ## For judges: no wallet needed
-Open **https://space-surf.vercel.app** (or `/?judge`). The tour card pops up as soon as the page loads, for anyone
-who isn't flying their own Yeti; every step works without a wallet:
+Watch the **[3-minute demo video](https://www.youtube.com/watch?v=nBag4Rc6hZk)**, then open
+**https://space-surf.vercel.app** (or `/?judge`). The tour card pops up as soon as the page loads, for anyone who isn't
+flying their own Yeti; every step works without a wallet, and **every run you fly is recorded on Sui and Walrus**:
 
-1. **Fly now**: a guest run, with quests, the daily streak and streak lives (kept on this device, not ranked).
-   Then **Quests, streak and badges** shows them: today's quests, the streak road, banked lives and badges.
-2. **Fly a Mystic Yeti**: a one-off test flight on a one-of-one showcase Yeti (real Yeti, real art). Back home, the
+1. **Fly now**: a guest run with boost cards, short zones and quests. When it ends, the game-over card links to the
+   run's Sui transaction and its replay file on Walrus.
+2. **Quests, streak and badges**: today's quests, the streak road, banked lives and the badges you earn.
+3. **Fly a Mystic Yeti**: a one-off test flight on a one-of-one showcase Yeti (real Yeti, real art). Back home, the
    rocket's rider is Lofi again. The game itself is for Mystic Yeti holders: a connected wallet without one can't play.
-3. **Try the Cup**: a free practice run under the weekly LOFI Cup's rules (no streak lives, no quests), not counted.
-4. **See the Ranks** (Cruise and Cup weekly boards, all-time on Sui) and **the prize** panel.
+4. **Try the Cup**: a free practice run under the weekly LOFI Cup's rules (no streak lives, no quests), not counted.
+5. **See the Ranks** (Cruise and Cup weekly boards, all-time on Sui) and 6. **the prize** panel.
+
+The tour works on phones too: drag to steer, tap a card to pick a boost.
 
 With a Sui wallet on **testnet** you also get the full loop: ranked runs, saving runs on Sui with their record on
 Walrus, and your own Mystic Yetis (read from mainnet, same address) as pilots. Without the `?judge` link, the home screen
@@ -140,6 +146,24 @@ replay: 335 m, 6 near misses, 15.8 s
 record: 335 m, 6 near misses (Guest, demo run)
 VERIFIED: the replay gives exactly the recorded run
 ```
+**A second run, with boost cards (rules v2).** A judge-tour test flight on Mystic Yeti #2973, 25 December 2026:
+1,683 m, with the Magnetic Hull and Guardian Angel cards picked during the run.
+
+| | |
+|---|---|
+| Recorded on Sui (testnet) | [transaction `HZoTKTdv…ZMQf`](https://suiscan.xyz/testnet/tx/HZoTKTdvj9cwADPS91x5gfJV65ethigVHJ2UTRz4ZMQf) |
+| Replay file on Walrus (testnet) | [blob `AGwoePca…W36g`](https://aggregator.walrus-testnet.walrus.space/v1/blobs/AGwoePcaFfc_U9TdAqqY5IpdW1zYv9UMMDY_QI5W36g) |
+
+```sh
+$ node scripts/verify-run.mjs AGwoePcaFfc_U9TdAqqY5IpdW1zYv9UMMDY_QI5W36g
+signed by the referee 210fbbde05a68a60…: yes
+path matches its hash: yes
+replay: 1683 m, 0 near misses, 67.7 s
+record: 1683 m, 0 near misses (Guest, Mystic Yeti #2973 (test flight), demo run, rules v2, boosts: magnet, guardian)
+VERIFIED: the replay gives exactly the recorded run
+```
+The card picks are part of the recorded path, so the replay takes the same cards at the same moments.
+
 (Walrus testnet keeps the file for 50 epochs, about 50 days, and testnet itself is reset from time to time.)
 
 If Sui or Walrus is down, runs wait in the queue and are retried on the next run, when a game-over card asks
@@ -179,37 +203,84 @@ them, and a test fails if the two drift.
   `meters_of`, `name_of`, `badges_of`, `quests_done_of`, `pilot_count`.
 - Admin (whoever holds the `AdminCap`): `set_referee`, `set_paused`. Transfer the cap to hand over the role.
 
-## How it fits together
+## Architecture
 
 ```mermaid
-flowchart LR
-    subgraph Browser["Player's browser"]
-        Game["Game<br/>three.js, quests, Ranks"]
-        Wallet["Sui wallet"]
+flowchart TB
+    subgraph Client["Browser: desktop or phone"]
+        UI["UI and judges' tour<br/>ui.js"]
+        Sim["Gameplay rules + boost cards<br/>sim.js, deterministic 1/60 s steps"]
+        Render["3D view and steering<br/>game.js + three.js"]
+        Wallet["Sui wallet<br/>Wallet Standard"]
     end
-    subgraph Vercel["Vercel"]
-        Api["Referee API<br/>validates runs,<br/>signs tickets"]
-        Redis[("Upstash Redis<br/>sessions, quests,<br/>streak lives")]
+    subgraph Vercel["Server on Vercel: server/core.mjs"]
+        Session["Run sessions<br/>random seed, rules version"]
+        Referee["Replay referee<br/>the same sim.js in Node"]
+        Queue["Run log queue<br/>signed with the referee key"]
+        Redis[("Upstash Redis")]
     end
-    Walrus[("Walrus<br/>full run records")]
-    Arcade[("Sui: arcade contract<br/>Ranks, pilots, quests,<br/>badges")]
-    Game -- "1. Connect: sign a free message" --> Wallet
-    Game -- "2. start / finish run" --> Api
-    Api <--> Redis
-    Game -- "3. seal" --> Api
-    Api -- "4. store record" --> Walrus
-    Api -- "5. ticket + blob id + signature" --> Game
-    Game -- "6. auto-save" --> Wallet
-    Wallet -- "7. submit_run(ticket, sig)" --> Arcade
-    Game -- "8. read the Arcade object" --> Arcade
+    subgraph Testnet["Sui testnet + Walrus: every run on record"]
+        Walrus[("Walrus<br/>signed record: seed + full path")]
+        RunLog[("run_log contract<br/>every ranked and demo run")]
+        Arcade[("arcade contract<br/>Ranks, pilots, quests, badges")]
+    end
+    subgraph Mainnet["Sui mainnet: holders and the Cup"]
+        Yetis[("Mystic Yeti NFTs<br/>LOFI balances")]
+        Prize[("prize contract<br/>weekly LOFI Cup pool")]
+    end
+    Anyone(["Anyone: scripts/verify-run.mjs<br/>downloads and replays any run"])
+
+    UI --> Sim --> Render
+    UI -- "1 get a seed" --> Session
+    UI -- "2 send the path" --> Referee
+    Session --- Redis
+    Referee -- "accepted" --> Queue
+    Queue -- "3 store record" --> Walrus
+    Queue -- "4 record + blob id" --> RunLog
+    Wallet -- "5 submit_run<br/>signed ticket" --> Arcade
+    Session -- "holds this Yeti?<br/>Cup fee paid?" --> Mainnet
+    Wallet -- "buy_run in LOFI" --> Prize
+    Walrus --> Anyone
+```
+
+### A run, step by step
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor P as Player
+    participant G as Game (browser)
+    participant S as Server (referee)
+    participant W as Walrus
+    participant L as Sui run log
+    participant A as Sui arcade
+    P->>G: Fly now or PLAY
+    G->>S: POST /api/run/start (wallet) or /api/run/demo (no wallet)
+    S-->>G: signed run id with a random seed
+    Note over G: The world comes from the seed.<br/>The rocket's position is recorded every 1/60 s,<br/>and boost card picks are written into the path.
+    G->>S: POST /api/run/finish with the path
+    S->>S: replay the path through sim.js
+    S-->>G: the replay's result (never the game's own numbers)
+    S->>W: referee-signed record: seed, path, result
+    W-->>S: blob id
+    S->>L: run_log::record (signed, with the blob id)
+    G-->>P: Recorded on Sui and replay file on Walrus links
+    opt Ranked run with a wallet
+        G->>S: POST /api/run/seal
+        S-->>G: ticket signed by the referee
+        G->>A: submit_run(ticket, signature) from the player's wallet
+        A->>A: checks signature, sender, Arcade, replays and ranges
+    end
 ```
 
 | What | Where |
 |---|---|
 | The contract | `move/sources/arcade.move` (runs, tickets, Ranks, badges, admin), `move/sources/badges.move` (generated) |
+| The prize contract (mainnet) | `move-prize/sources/prize.move` (pool, `buy_run`, `pay_week`); `public/prize.html` publishes it, sponsors it and pays winners |
 | The run log contract | `move-log/sources/run_log.move` (every ranked run, recorded by the server), tests in `move-log/tests/`; `server/runlog.mjs` signs and sends the records |
 | Contract tests | `move/tests/arcade_tests.move` (a full session, plus forged, replayed, wrong-Arcade and stolen tickets refused), `move/tests/fixtures.move` (tickets signed by the real server code, generated) |
-| Game, quests, UI | `public/js/` (`sim.js`: the gameplay rules, shared with the replay referee; `game.js`: drawing and steering; `quests.js`, `ui.js`) |
+| Game, quests, UI | `public/js/` (`sim.js`: the gameplay rules, shared with the replay referee; `game.js`: drawing and steering; `boosts.js`: the boost card screen; `quests.js`, `ui.js`) |
+| Verify any run | `scripts/verify-run.mjs <blob id>`: downloads the record from Walrus, checks the signature and path hash, replays it |
 | Sui wallets (connect, sign, transactions, reads) | `public/js/wallet.js`, with `public/vendor/sui.js` built from the official SDK (`src/sui-browser.mjs`) |
 | Referee API, tickets, Walrus | `server/core.mjs`, `server/ticket.mjs` (BCS ticket), `server/sui.mjs` (sign-in check), `server/walrus.mjs`, `server/board.mjs` (reads the Ranks from Sui) |
 | Storage | `server/store.mjs` (Upstash Redis with compare-and-swap) |
@@ -221,8 +292,9 @@ proof (scores, quests, badges, ranks) is on Sui, and every saved run's details a
 ## Quality and testing
 - **Contract:** `sui move test` in `move/`: a full session and every refusal, using tickets signed by the server's own
   code (`move/tests/fixtures.move`, regenerated by `npm run gen` and checked by `npm test`).
-- **JavaScript:** `npm test`: API, sign-in with real Sui signatures, tickets (BCS round trip), Walrus client,
-  storage, Vercel entry, quests and badges.
+- **JavaScript:** `npm test` (51 tests): API, the replay referee (honest, edited and invented paths), boost cards and
+  rerolls, sign-in with real Sui signatures, tickets (BCS round trip), Walrus client, storage, Vercel entry, quests and
+  badges.
 - **Browser:** `npm run test:browser` plays the real game in Chromium with a stand-in Sui wallet registered through the
   Wallet Standard (signing with a real key) and a stand-in Walrus publisher: connect, fly, store on Walrus, auto-save
   (checks the exact `set_name` + `submit_run` transaction), Ranks, quests, disconnect.
@@ -307,29 +379,39 @@ Set `SUI_PACKAGE` and `SUI_ARCADE` to these on Vercel. Redeploy with `scripts/de
   Bronze 1k, Silver 100k, Gold 1M, Whale 10M.
 - Everything is read-only, and the game itself stays on testnet; a Sui address is the same on both networks.
 
-## Weekly LOFI prize pool
+## Two modes: Cruise and the Cup
 
-A separate contract on **Sui mainnet** (`move-prize/`, module `prize`) holds the prize, in LOFI
-(`0xf22da9a24ad027cccb5f2d496cbe91de953d363513db08a3a734d361c7c17503::LOFI::LOFI`). The game and its Ranks stay on testnet;
-winners are paid to the same address on mainnet.
-
-- **Weeks** run Monday 00:00 UTC to Monday 00:00 UTC (the same numbering as the weekly quests). The server keeps a weekly
-  board of each pilot's best validated run (`week/<n>` in the store).
 The game has **two modes**, picked above PLAY on the home screen, each with its own **weekly board** (Ranks tabs:
-Cruise, Cup, All time). In code and the API they are `free` and `prize`:
+Cruise, Cup, All time). In code and the API they are `free` and `prize`. Boost cards and short zones are in both.
 
 - **Space Surf is for Mystic Yeti holders.** A holder flies one of their own Yetis, and only those runs are ranked (the
   server refuses a run session for any pilot that isn't a Yeti the wallet holds). If a connected wallet holds no Mystic
   Yeti, PLAY is faded and off in both modes. Before a wallet is connected, **Lofi** (the Lofi Yeti, drawn in the
   collection's style: white fur, headphones, Lofi hoodie) rides the rocket, so everyone sees what the game looks like,
   and the guest run and `?judge` tour still work, unranked.
-- **Cruise** (free): quests, badges, the streak and banked streak lives. Free runs go on the Free weekly board
+- **Cruise** (free): quests, badges, the streak and banked streak lives. Cruise runs go on the Cruise weekly board
   and the all-time Ranks (and can be saved on Sui testnet). No LOFI prize.
 - **Cup** (paid entry, **Mystic Yeti holders only**): a Cup run is flown by one of the wallet's own Yetis (the server
-  checks the pilot is a Yeti the wallet holds, before it looks at the payment). Pay per run. Each run costs the pool's run fee in LOFI (`buy_run`, on mainnet, from the player's wallet);
-  the server checks the payment's `RunBought` event before the run can take off (one run per payment, `/api/run/start`
-  with `mode: "prize"`). Prize runs are plain (no banked lives, no quests, no on-chain save) and go only on the Prize
-  weekly board.
+  checks the pilot is a Yeti the wallet holds, before it looks at the payment). Each run costs the pool's run fee in
+  LOFI (`buy_run`, on mainnet, from the player's wallet); the server checks the payment's `RunBought` event before the
+  run can take off (one run per payment, `/api/run/start` with `mode: "prize"`). Cup runs are plain (no banked lives,
+  no quests, no on-chain save) and go only on the Cup weekly board.
+
+## Weekly LOFI prize pool
+
+A separate contract on **Sui mainnet** (`move-prize/`, module `prize`) holds the prize, in LOFI
+(`0xf22da9a24ad027cccb5f2d496cbe91de953d363513db08a3a734d361c7c17503::LOFI::LOFI`). The game and its Ranks stay on testnet;
+winners are paid to the same address on mainnet.
+
+| | |
+|---|---|
+| Package | `0x2d28129a3fd0758c8479132a0817b14d0e3f008004629eeb3c70e0dc28e5e38d` |
+| Pool | `0xaeb516b1f79af13336ea72cb9d40dbed40a9e095f5716b4e00587e0cfe62197c` |
+| Run fee | 50 LOFI |
+| Status | published; the Cup opens once the pool's first sponsor deposit lands |
+
+- **Weeks** run Monday 00:00 UTC to Monday 00:00 UTC (the same numbering as the weekly quests). The server keeps a weekly
+  board of each pilot's best validated run (`week/<n>` in the store).
 - **The prize**: each week, a part of the sponsor balance plus **every run fee paid that week**, shared by the top 10
   of the Cup board: 30 · 20 · 12 · 8 · 6 · 6 · 5 · 5 · 4 · 4%. The sponsor part is `PRIZE_OPEN_WEEKLY` (a fixed amount
   of LOFI per week, capped by the pool), or else `PRIZE_OPEN_SHARE` percent of the sponsor balance (default 10). Anyone
@@ -338,7 +420,7 @@ Cruise, Cup, All time). In code and the API they are `free` and `prize`:
   `PrizeAdmin`, checks the winners and signs `pay_week`. A week can be paid once, only after it ends, to at most 10
   winners, each of whom must have bought a Prize run that week (the contract checks). The server never holds a key that
   can move the LOFI.
-- **In the game**: the **Prize** button shows this week's prize, the run fee, the live top 10 with what each would win
+- **In the game**: the **Prize** panel shows this week's prize, the run fee, the live top 10 with what each would win
   and the countdown.
 
 Setting it up (once): open `/prize.html` with no pool configured and press **Publish the contract & create the pool**.
