@@ -5,3 +5,5 @@ move/build/
 move-prize/build/
 *.mp4
 move-log/build/
+move-rank/build/
+rank-pkg.json

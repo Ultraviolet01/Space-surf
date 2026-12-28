@@ -184,7 +184,7 @@ test("the replay referee: a run is flown again from its seed and path; forged ru
   assert.equal(tele.status, "rejected"); assert.match(tele.reason, /faster than it can fly/);
 
   // a run longer than the time since it started (flown ahead of time, or sped up)
-  const { body: s4 } = await call("POST", "/api/run/start", { pilot: "rookie" }, me.token);
+  const { body: s4 } = await call("POST", "/api/run/start", { pilot: "rookie", rules: Sim.RULES_NOW }, me.token);
   const long = fly(s4.seed, { meters: 400 });
   advance(2000);
   const early = (await call("POST", "/api/run/finish", { runId: s4.runId, path: long.path }, me.token)).body;
@@ -367,6 +367,57 @@ test("snapshot without the contract uses the server's board", async () => {
   assert.equal(stored[0].sig, null);   // no referee key set: unsigned
 });
 
+test("Yeti traits: perks in Cruise only, the trait of the week, and lifetime totals that stay with the Yeti", async () => {
+  const Perks = (await import("node:module")).createRequire(import.meta.url)("../public/js/perks.js");
+  const Quests = (await import("node:module")).createRequire(import.meta.url)("../public/js/quests.js");
+  const t0 = 1_700_000_000_000;
+  const tw = Perks.traitOfWeek(Quests.weekNumber(t0));
+  // Yeti #9 has this week's trait (2x boost XP); #8 is a one-of-one (Frost Hull + Fast Learner)
+  const traits9 = tw.type === "Mystic Yeti" ? { "Mystic Yeti": "Galaxy Yeti" } : { Fur: "Tie Dye", "Head Gear": "Cowboy Hat", [tw.type]: tw.value };
+  const held = new Map();
+  const lofi = { holdings: async (a) => held.get(a) || { yetis: [], lofi: 0, tier: null } };
+  const { call, join, advance } = setup({ lofi }, t0);
+  const a = await join("perk-a", "Holder"), b = await join("perk-b", "Buyer");
+  held.set(a.address, { yetis: [{ id: "0x9", number: 9, name: "Mystic Yeti #9", traits: traits9 }, { id: "0x8", number: 8, name: "Mystic Yeti #8", traits: { "Mystic Yeti": "Fire Yeti" } }], lofi: 0, tier: null });
+  const sealed = (runId) => JSON.parse(Buffer.from(runId.split(".")[0], "base64url").toString());
+
+  // Cruise on rules 3: the Yeti's perks and the weekly 2x XP are sealed in the run id, and the run replays with them
+  const s = (await call("POST", "/api/run/start", { pilot: "yeti9", rules: 3 }, a.token)).body;
+  assert.deepEqual(s.perks, Perks.perksOf(traits9)); assert.equal(s.xpMul, 2);
+  assert.deepEqual(sealed(s.runId).pk, s.perks); assert.equal(sealed(s.runId).xm, 2);
+  advance(120_000);
+  const f = (await call("POST", "/api/run/finish", { runId: s.runId, meters: 600 }, a.token)).body;
+  assert.equal(f.status, "validated");
+  assert.equal(f.yetiLife.runs, 1); assert.equal(f.yetiLife.meters, f.meters); assert.equal(f.yetiLife.rankName, "Cadet");
+  const wk = (await call("GET", "/api/leaderboard/week?mode=free")).body;
+  if (wk && wk.entries) assert.equal(wk.entries[0].tw, true);   // marked on the weekly board
+
+  // A one-of-one gets Frost Hull and Fast Learner; an old page (rules 2) gets no perks; the Cup never does
+  const s8 = (await call("POST", "/api/run/start", { pilot: "yeti8", rules: 3 }, a.token)).body;
+  assert.deepEqual(s8.perks, ["frost", "scholar"]);
+  const old = (await call("POST", "/api/run/start", { pilot: "yeti8", rules: 2 }, a.token)).body;
+  assert.deepEqual(old.perks, []); assert.equal(sealed(old.runId).pk, undefined);
+
+  // The holder sees each Yeti's perks and lifetime record
+  const h = (await call("GET", "/api/holder", null, a.token)).body;
+  const y9 = h.yetis.find((y) => y.number === 9);
+  assert.deepEqual(y9.perks, s.perks); assert.equal(y9.life.runs, 1); assert.equal(y9.life.meters, f.meters);
+
+  // Sold: the buyer's wallet now holds #9, and its lifetime record comes with it
+  held.set(b.address, { yetis: [{ id: "0x9", number: 9, name: "Mystic Yeti #9", traits: traits9 }], lofi: 0, tier: null });
+  held.set(a.address, { yetis: [], lofi: 0, tier: null });
+  const hb = (await call("GET", "/api/holder", null, b.token)).body;
+  assert.equal(hb.yetis[0].life.runs, 1); assert.equal(hb.yetis[0].life.meters, f.meters);
+  const sb = (await call("POST", "/api/run/start", { pilot: "yeti9", rules: 3 }, b.token)).body;
+  advance(120_000);
+  const fb = (await call("POST", "/api/run/finish", { runId: sb.runId, meters: 300 }, b.token)).body;
+  assert.equal(fb.yetiLife.runs, 2); assert.equal(fb.yetiLife.meters, f.meters + fb.meters);
+
+  // The trait of the week is in the config
+  const c = (await call("GET", "/api/config")).body.traitOfWeek;
+  assert.equal(c.type, tw.type); assert.equal(c.value, tw.value);
+});
+
 test("Mystic Yeti pilots: only the holder can fly a Yeti; LOFI tier shows on the Ranks", async () => {
   const held = new Map();   // address -> holdings, a stand-in for Sui mainnet
   const lofi = { holdings: async (a) => held.get(a) || { yetis: [], lofi: 0, tier: null } };
@@ -377,7 +428,8 @@ test("Mystic Yeti pilots: only the holder can fly a Yeti; LOFI tier shows on the
 
   const h = await call("GET", "/api/holder", null, a.token);
   assert.equal(h.status, 200);
-  assert.deepEqual(h.body.yetis, [{ number: 4526, name: "Mystic Yeti #4526", pilot: "yeti4526", traits: {} }]);
+  assert.deepEqual(h.body.yetis, [{ number: 4526, name: "Mystic Yeti #4526", pilot: "yeti4526", traits: {}, perks: [], objectId: "0x1",
+    life: { meters: 0, runs: 0, best: 0, rank: 0, onChain: false } }]);
   assert.equal(h.body.tier, "silver");
   assert.equal((await call("GET", "/api/holder")).status, 401);
 

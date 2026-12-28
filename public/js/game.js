@@ -555,8 +555,11 @@
       sfx("launch");
       state = "playing";
       runBank = Math.max(0, Math.floor(setup.bankLives || 0));
-      sim = Sim.create({ seed: setup.seed || Sim.newSeed(), bankLives: runBank });
-      setup.seed = null;   // one seed per run
+      // A Yeti's trait perks and the trait of the week's double XP come with the server's seed (they're sealed in the
+      // run id, so the referee replays them too); a run without a server seed flies without them
+      const edge = setup.seed ? { perks: setup.perks || [], xpMul: setup.xpMul || 1 } : {};
+      sim = Sim.create({ seed: setup.seed || Sim.newSeed(), bankLives: runBank, ...edge });
+      setup.seed = null; setup.perks = null; setup.xpMul = 1;   // one seed per run
       rec = Sim.recorder(); acc = 0;
       player.position.x = 0; player.position.y = 0; vel.x = vel.y = 0; pointerTarget.x = pointerTarget.y = 0;
       pickups.reset(sim);

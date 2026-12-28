@@ -2,10 +2,14 @@
 
 **A 3D space-dodge game where every run is refereed, signed, saved on Sui, and recorded in full on Walrus.**
 
-Pick a pilot, fly through five zones, scrape past asteroids for bonus points, keep a daily streak and work through
+Fly your **Mystic Yeti** through five zones, scrape past asteroids for bonus points, keep a daily streak and work through
 six months of quests. Connect a **Sui wallet** and every finished run is stored on **Walrus** and saved to Space Surf's
 `arcade` Move contract on **Sui testnet**, which checks each run itself and keeps the public Ranks, pilot records,
 quests and 26 badges on-chain.
+
+**Your Yeti is the core.** Its Fur and Head Gear give it perks in Cruise, one trait each week earns double boost XP,
+and every Yeti earns a **lifetime rank (Cadet to Legend) kept on Sui mainnet under the NFT itself**, so the rank goes
+with the Yeti when it's sold.
 
 | | |
 |---|---|
@@ -16,6 +20,7 @@ quests and 26 badges on-chain.
 | **Network** | Sui testnet + Walrus testnet (free to play and to store; mainnet is one setting away, see below) |
 | **Package / Arcade object** | `0x4630841d68a3e999abb75d76b4377d71931f9e51745f2a9f7e81607d6cba7bc5` / `0x63e151cfd98d69a017fec1e8aba90872eceb10c00c834bc7f5ed4aadd1169b72` |
 | **Run log (every ranked and demo run)** | package `0x635c614ecc78b668758bb88e40f7a44d296f04f1504ece6b4d5091b48b367d92`, RunLog object [`0x857fc9a4…5333fa`](https://suiscan.xyz/testnet/object/0x857fc9a43663b515c0adeb75f6eea7f9ca27103289aead927ecb343dbe5333fa), recorded by `0x7298a86b…1df405` |
+| **Yeti ranks (Sui mainnet)** | `move-rank/` (`yeti_rank`): ready to publish with `scripts/deploy-rank.mjs`; each Yeti's lifetime rank, keyed by the NFT's object id |
 | **LOFI Cup prize pool (Sui mainnet)** | package `0x2d28129a3fd0758c8479132a0817b14d0e3f008004629eeb3c70e0dc28e5e38d`, pool `0xaeb516b1f79af13336ea72cb9d40dbed40a9e095f5716b4e00587e0cfe62197c` |
 
 > **Short description:** Space Surf is an arcade space-dodge game whose leaderboard lives in a Sui Move contract. A
@@ -49,7 +54,7 @@ has **No wallet? Play as guest** under PLAY and a **Tour** button at the bottom.
 ```mermaid
 flowchart TB
     Start(["🌐 Open the game and<br/>connect your Sui wallet"]) --> Yeti
-    Yeti["🟣 Your own Mystic Yeti<br/>rides the rocket"] --> Fly
+    Yeti["🟣 Your own Mystic Yeti rides the rocket<br/>its traits give it perks in Cruise"] --> Fly
 
     subgraph Fly["🚀 Fly: steer, dodge rocks, it keeps getting faster"]
         direction LR
@@ -67,6 +72,7 @@ flowchart TB
     Check --> Saved["⛓️ Saved on Sui<br/>replay file on Walrus"]
     Saved --> Cruise["🏁 Cruise: weekly leaderboard,<br/>quests, streaks, badges"]
     Saved --> Cup["🏆 Cup: top 10 share<br/>the weekly LOFI prize"]
+    Saved --> Rank["🎖️ Your Yeti's lifetime rank grows<br/>Cadet to Legend, kept with the NFT"]
 ```
 
 1. Open **https://space-surf.vercel.app**, pick a pilot and press **CONNECT & PLAY** (or **No wallet? Play as guest**). A
@@ -86,6 +92,42 @@ flowchart TB
    on the game-over card to retry.
 5. Open **Ranks**: it reads live from the Arcade object on Sui ("ON SUI"). **Quests** shows dailies, the weekly, your
    streak and badges.
+
+## Your Mystic Yeti is the core: trait perks, trait of the week, lifetime rank
+
+Space Surf is built around the Mystic Yeti NFT. A Yeti isn't just a picture on the rocket: its traits change how it
+flies, and it earns a rank that belongs to the NFT itself.
+
+**Trait perks (Cruise only).** Every Yeti gets one perk from its **Fur** and a smaller one from its **Head Gear**, read
+from the NFT's on-chain attributes (`public/js/perks.js`). Each is a smaller version of a boost card, never extra speed:
+
+| Fur | Perk | Head Gear | Perk |
+|---|---|---|---|
+| White, Blue, Ice, Water | **Frost Hull**: start every run with a shield | Hats (Cowboy, Bucket hats, Toboggan, Plushie, Spinner, MCGA, Mushrooms) | **Stash**: start 20 Stardust towards an extra life |
+| BAYC Gold, Orange, Beige | **Gold Rush**: Stardust pulled in from further | Crown, Halo, Viking Helmet, Arrow Head, Satellite Dish, Storm Cloud, Fishbowl | **Horn Hunter**: the first Golden Horn comes sooner |
+| Gray, Circuit Board, Cosmic Outline | **Nimble**: steers 7% faster | Headphones, Headband, Bandanas, Masks | **Fast Learner**: +10% boost XP |
+| Pink, Fuscia, Light Purple | **Daredevil**: near misses count from 15% further | | |
+| Super Saiyan 4, RGB, Tie Dye | **Supercharged**: power-ups last 15% longer | | |
+| Emerald, Cave Painting | **Lucky Charm**: power-ups turn up 15% more often | | |
+
+The 54 one-of-ones get Frost Hull and Fast Learner. A trait missing from the table still gets a perk, always the same one.
+
+**Trait of the week.** Every Monday 00:00 UTC one trait is picked (it rotates through every Fur and Head Gear, and the
+one-of-ones). Yetis with it earn **2x boost XP** in Cruise all week, so more boost cards, and their runs carry a ★ on the
+weekly Ranks. `GET /api/config` gives the current one.
+
+**Fair play.** The **Cup has no perks and no 2x XP**: every Yeti flies the LOFI prize race exactly the same. In Cruise
+the server decides a run's perks from the Yeti's traits as it reads them from Sui mainnet, and seals them in the signed
+run id (rules version 3), so the replay referee flies the run with exactly those perks. A page can't give itself a perk,
+and `verify-run.mjs` replays perk runs too.
+
+**Lifetime rank, tied to the NFT.** Every ranked run adds to its Yeti's lifetime metres:
+Cadet → **Pilot** 5 km → **Ace** 25 km → **Captain** 100 km → **Commander** 250 km → **Legend** 500 km. The record is
+kept under the Yeti NFT's **object id**, not the holder's address, both on the server and in the `yeti_rank` contract
+on **Sui mainnet** (`move-rank/`), so **when a Yeti is sold, its rank, metres, runs and best run go with it** to the new
+holder. Only the referee's address can record (numbers can only go up; a rank-up is sent at once, everything else in a
+daily batch), and anyone can read `rank_of`, `meters_of`, `runs_of` and `best_of` by the Yeti's object id. The pilot
+picker shows each Yeti's rank and perks, and the game-over card shows its lifetime record and the distance to the next rank.
 
 ## How it uses the Sui Stack
 
@@ -120,8 +162,9 @@ Every ranked run, in Cruise and in the Cup, is flown a second time on the server
 3. **The rocket's path.** The game records where the rocket is after every step (2 bytes a step, about 7 KB a minute
    before gzip) and sends it with `POST /api/run/finish`. Boost card picks, rerolls and skips are in the path too, as the
    byte pair (-128, action): the cards on offer come from the seed, so a run can only pick a card it was really dealt.
-   The run id also keeps the **rules version** the run was flown by (2: short zones and boost cards; 1: runs from before
-   them), so every run, old or new, is replayed under its own rules.
+   The run id also keeps the **rules version** the run was flown by (3: Yeti trait perks and the trait of the week;
+   2: short zones and boost cards; 1: runs from before them), so every run, old or new, is replayed under its own
+   rules. With rules 3 it also holds the Yeti's perks and the 2x XP flag, worked out by the server.
 4. **The replay.** The server rebuilds the world from the seed and flies the path through it. A run is refused if the
    rocket ever moves faster than it can fly, if the path keeps going after the replay has crashed (the path doesn't fit
    this world: invented, or from another run), or if it lasts longer than the time since the run started. The distance,
@@ -305,6 +348,7 @@ sequenceDiagram
 | The run log contract | `move-log/sources/run_log.move` (every ranked run, recorded by the server), tests in `move-log/tests/`; `server/runlog.mjs` signs and sends the records |
 | Contract tests | `move/tests/arcade_tests.move` (a full session, plus forged, replayed, wrong-Arcade and stolen tickets refused), `move/tests/fixtures.move` (tickets signed by the real server code, generated) |
 | Game, quests, UI | `public/js/` (`sim.js`: the gameplay rules, shared with the replay referee; `game.js`: drawing and steering; `boosts.js`: the boost card screen; `quests.js`, `ui.js`) |
+| Yeti perks, trait of the week, ranks | `public/js/perks.js` (shared by the game and the server); `move-rank/sources/yeti_rank.move` (lifetime ranks on mainnet, tests in `move-rank/tests/`); `server/rank.mjs` sends rank updates; `scripts/deploy-rank.mjs` publishes it |
 | Verify any run | `scripts/verify-run.mjs <blob id>`: downloads the record from Walrus, checks the signature and path hash, replays it |
 | Sui wallets (connect, sign, transactions, reads) | `public/js/wallet.js`, with `public/vendor/sui.js` built from the official SDK (`src/sui-browser.mjs`) |
 | Referee API, tickets, Walrus | `server/core.mjs`, `server/ticket.mjs` (BCS ticket), `server/sui.mjs` (sign-in check), `server/walrus.mjs`, `server/board.mjs` (reads the Ranks from Sui) |
@@ -317,7 +361,8 @@ proof (scores, quests, badges, ranks) is on Sui, and every saved run's details a
 ## Quality and testing
 - **Contract:** `sui move test` in `move/`: a full session and every refusal, using tickets signed by the server's own
   code (`move/tests/fixtures.move`, regenerated by `npm run gen` and checked by `npm test`).
-- **JavaScript:** `npm test` (51 tests): API, the replay referee (honest, edited and invented paths), boost cards and
+- **Yeti ranks:** `sui move test` in `move-rank/`: ranks follow the Yeti, numbers never go down, only the recorder writes.
+- **JavaScript:** `npm test` (52 tests): API, the replay referee (honest, edited and invented paths), boost cards and
   rerolls, sign-in with real Sui signatures, tickets (BCS round trip), Walrus client, storage, Vercel entry, quests and
   badges.
 - **Browser:** `npm run test:browser` plays the real game in Chromium with a stand-in Sui wallet registered through the

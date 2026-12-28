@@ -1307,3 +1307,32 @@ body.picking #zoneBanner, body.picking #pickupPop, body.picking #nearMiss, body.
 .bk-ic { width: 40px; height: 40px; flex: 0 0 40px; padding: 6px; border-radius: 10px; background: color-mix(in srgb, var(--rc) 12%, transparent); filter: drop-shadow(0 0 6px var(--rc)); stroke-linejoin: round; }
 .bk-r { font: 700 9px/1 'Chakra Petch', Arial, sans-serif; letter-spacing: 1.5px; text-transform: uppercase; padding: 2px 6px; border-radius: 99px; vertical-align: 2px; border: 1px solid; }
 .bk-common { color: #9fb4d8; } .bk-rare { color: #4fb4ff; } .bk-epic { color: #e08cff; }
+
+/* ---------- Mystic Yeti edge: lifetime rank, trait perks, trait of the week ---------- */
+.yeti-edge { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: -8px 0 14px; min-height: 0; }
+.yeti-edge:empty { display: none; }
+.ye-rank { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px 4px 8px; border-radius: 999px; font-size: 11px; font-weight: 800;
+  letter-spacing: 1.2px; color: #10131f; background: linear-gradient(135deg, #ffe08a, #ffb347); box-shadow: 0 0 0 1px rgba(255, 210, 120, .5), 0 4px 14px rgba(255, 170, 60, .25); }
+.ye-rank small { font-weight: 700; letter-spacing: .3px; opacity: .75; }
+.ye-rank.r0 { background: linear-gradient(135deg, #c9d3e6, #8fa0bf); box-shadow: none; }
+.ye-rank.r1 { background: linear-gradient(135deg, #9fe8ff, #4fc3f7); }
+.ye-rank.r2 { background: linear-gradient(135deg, #b9ffb0, #4cd97b); }
+.ye-rank.r3 { background: linear-gradient(135deg, #ffe08a, #ffb347); }
+.ye-rank.r4 { background: linear-gradient(135deg, #ffb3e6, #c86bff); color: #fff; }
+.ye-rank.r5 { background: linear-gradient(135deg, #fff2a8, #ff7a3c 55%, #ff3c8a); color: #fff; box-shadow: 0 0 18px rgba(255, 120, 80, .55); }
+.ye-perk { display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px; border-radius: 999px; font-size: 11px; font-weight: 700;
+  color: #dfe8ff; background: rgba(120, 150, 255, .14); border: 1px solid rgba(150, 180, 255, .28); cursor: help; }
+.ye-perk i { font-style: normal; color: #9fd0ff; }
+.ye-tw { display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px; border-radius: 999px; font-size: 11px; font-weight: 800;
+  color: #1a1200; background: linear-gradient(135deg, #fff3a0, #ffc93c); box-shadow: 0 0 14px rgba(255, 200, 60, .35); }
+.ye-tw.off { color: #ffe9a8; background: rgba(255, 201, 60, .1); border: 1px solid rgba(255, 201, 60, .35); box-shadow: none; font-weight: 700; }
+.ye-note { font-size: 11px; color: var(--muted); }
+@media (max-aspect-ratio: 1/1) { .yeti-edge { justify-content: center; } }
+@media (max-height: 500px), (max-width: 420px) { .yeti-edge { margin: -4px 0 8px; gap: 4px; } .ye-perk, .ye-tw, .ye-rank { font-size: 10px; padding: 3px 7px; } }
+.go-yeti { margin-top: 8px; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; align-items: center; font-size: 12px; color: var(--muted); }
+.go-yeti.empty { display: none; }
+.go-yeti .bar { flex: 0 0 100%; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .1); overflow: hidden; box-sizing: border-box; border-left: 90px solid transparent; border-right: 90px solid transparent; background-clip: padding-box; }
+.go-yeti .bar span { display: block; height: 100%; background: linear-gradient(90deg, #4fc3f7, #ffc93c); }
+.go-yeti.up .ye-rank { animation: rankUp 1.2s ease-out 2; }
+@keyframes rankUp { 0% { transform: scale(1); } 30% { transform: scale(1.25); filter: brightness(1.4); } 100% { transform: scale(1); } }
+.tw-tag { display: inline-block; margin-left: 6px; padding: 0 5px; border-radius: 4px; font-size: 9px; font-weight: 800; letter-spacing: .5px; color: #1a1200; background: #ffc93c; vertical-align: 1px; }

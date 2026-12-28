@@ -4,7 +4,8 @@
  */
 (function (root) {
   const cfg = root.SkimConfig, T = root.SkimTraits, Art = root.SkimArt, Looks = root.SkimLooks, Demo = root.SkimDemo;
-  const RULES = root.SkimSim.RULES_NOW;   // the game rules this page flies by (the server replays each run under its own)
+  const RULES = root.SkimSim.RULES_NOW;
+  const Perks = root.SpacePerks;   // Mystic Yeti trait perks, the trait of the week and lifetime ranks (js/perks.js)   // the game rules this page flies by (the server replays each run under its own)
   const $ = id => document.getElementById(id);
   const BEST_KEY = "skimlarkBest", PILOT_KEY = "skimlarkPilot", NAME_KEY = "skimlarkName", TOKEN_KEY = "skimlarkToken", ADDR_KEY = "skimlarkAddr", CHAIN_NAME_KEY = "skimlarkChainName";
   const MODE_KEY = "skimlarkMode", PAY_KEY = "skimlarkPrizePay";
@@ -179,7 +180,7 @@
     $("altPlay").onclick = altPlay;
     setupTour();
     // Wake the server and keep its config now, so the first run's seed comes back fast (no cold start on take-off)
-    getConf().catch(() => null);
+    getConf().then(c => { if (c && c.traitOfWeek) { S.tw = c.traitOfWeek; refreshHome(); } }).catch(() => null);
     S.gameMode = store.get(MODE_KEY) === "prize" ? "prize" : "free";
     document.querySelectorAll("#modeSwitch .mode-opt").forEach(b => { b.onclick = () => setMode(b.dataset.mode); });
     document.querySelectorAll("#lbTabs button").forEach(b => { b.onclick = () => openLeaderboard(b.dataset.tab); });
@@ -482,6 +483,7 @@
       if (on) { const box = el.parentElement; if (box.scrollWidth > box.clientWidth) box.scrollTo({ left: el.offsetLeft - box.offsetLeft - (box.clientWidth - el.offsetWidth) / 2, behavior: "smooth" }); }
     });
     $("pilotBlurb").innerHTML = "<b>" + esc(p.name) + "</b> &middot; " + esc(p.tagline);
+    $("yetiEdge").innerHTML = edgeHtml(S.pilot);
     $("playBtn").style.setProperty("--pc", pilotColor(p.id));
     $("bestLabel").textContent = "BEST";
     $("bestLv").textContent = "";
@@ -494,6 +496,29 @@
     $("playBtn").classList.toggle("needs-wallet", !S.token);
     renderMode();
     placeHero();
+  }
+  // ---------- A Mystic Yeti's edge: its lifetime rank, its trait perks (Cruise only) and the trait of the week ----------
+  const distTxt = m => (m >= 1000 ? (m / 1000).toFixed(m >= 100000 ? 0 : 1) + " km" : (m || 0) + " m");
+  const yetiOf = id => fleet().find(y => y.pilot === id) || null;
+  const rankChip = life => {
+    const r = Perks.rankOf(life.meters), R = Perks.RANKS[r];
+    return '<span class="ye-rank r' + r + '" title="Lifetime rank, kept with the Yeti NFT on Sui: it goes to the new holder if the Yeti is sold">' +
+      esc(R.name.toUpperCase()) + " <small>" + esc(distTxt(life.meters)) + " flown</small></span>";
+  };
+  const twWord = () => (S.tw ? Perks.label({ type: S.tw.type, value: S.tw.value }) : "");
+  function edgeHtml(id) {
+    const y = yetiNum(id) ? yetiOf(id) : null;
+    const tw = S.tw ? { type: S.tw.type, value: S.tw.value } : null;
+    let h = "";
+    if (y && y.life && !y.demo) h += rankChip(y.life);
+    if (S.gameMode === "prize") return h + (y ? '<span class="ye-note">Cup: no perks, every Yeti flies the same</span>' : "");
+    if (y) {
+      const perks = y.perks || Perks.perksOf(y.traits);
+      h += perks.map(k => { const P = Perks.PERKS[k]; return P ? '<span class="ye-perk" title="' + esc(P.text + " (Cruise)") + '"><i>' + P.icon + "</i>" + esc(P.name) + "</span>" : ""; }).join("");
+      if (tw && Perks.hasTrait(y.traits, tw)) return h + '<span class="ye-tw" title="This Yeti has the trait of the week: double boost XP in Cruise until Monday">★ Trait of the week · 2x XP</span>';
+    }
+    if (tw) h += '<span class="ye-tw off" title="Yetis with this trait earn double boost XP in Cruise until Monday 00:00 UTC">★ This week: ' + esc(twWord()) + " · 2x XP</span>";
+    return h;
   }
   // On tall screens, place the home screen rocket in the gap between PLAY and the bottom buttons
   // Wide screens without much height (a laptop browser with its tabs and address bar): keep the whole home column
@@ -773,9 +798,10 @@
       if (S.startedReq !== req) {
         S.runId = r.runId;
         // The replay referee: this run's world comes from the server's seed, with the streak lives the server counts
-        if (r.seed && game.state === "ready") { S.bankLives = r.bankLives || 0; game.configure({ seed: r.seed, bankLives: S.bankLives }); }
+        if (r.seed && game.state === "ready") { S.bankLives = r.bankLives || 0; game.configure({ seed: r.seed, bankLives: S.bankLives, perks: r.perks || [], xpMul: r.xpMul || 1 }); }
       }
-      S.runStatus = { text: prize ? "Entered. This run counts for this week's Cup as " + S.name : "This run counts for the Ranks as " + S.name, kind: "good" };
+      const edge = (r.perks || []).map(k => Perks.PERKS[k] && Perks.PERKS[k].name).filter(Boolean).concat(r.xpMul === 2 ? ["2x XP: trait of the week"] : []);
+      S.runStatus = { text: (prize ? "Entered. This run counts for this week's Cup as " + S.name : "This run counts for the Ranks as " + S.name) + (edge.length ? " · " + edge.join(" · ") : ""), kind: "good" };
     } catch (e) {
       if (req !== S.sessionReq) return;
       if (e.status === 401) { S.token = null; store.del(TOKEN_KEY); }
@@ -800,7 +826,7 @@
       const r = await Promise.race([apiCall("/run/demo", { pilot: S.pilot, bankLives: S.bankLives || 0, mode: S.runMode, rules: RULES }, S.token),
         new Promise(res => setTimeout(() => res(null), 2000))]);
       if (req === S.sessionReq && r && r.runId && game.state === "ready" && S.startedReq !== req) {
-        game.configure({ seed: r.seed, bankLives: r.bankLives });
+        game.configure({ seed: r.seed, bankLives: r.bankLives, perks: r.perks || [], xpMul: r.xpMul || 1 });
         S.demoId = r.runId;
       }
     } catch (e) { /* the run flies anyway, just not recorded */ }
@@ -871,7 +897,7 @@
         .then(r => { if (live() && r.status === "validated") trackOnchain(r.onchain); }).catch(() => null);
       return;
     }
-    goStatus(["Sending to the Ranks...", "wait"]);
+    goStatus(["Sending to the Ranks...", "wait"]); showYetiLife(null);
     runSession()
       .then(runId => {
         if (!runId) throw new Error("this run was not registered with the Ranks");
@@ -887,6 +913,7 @@
             ? ["Cup: " + r.points.toLocaleString() + " pts" + (r.rank ? ", rank " + r.rank + " this week" : ""), "good", r.rank]
             : ["Not counted: " + (r.reason || r.status), "warn"]);
           trackOnchain(r.onchain);
+          showYetiLife(r.yetiLife);
           return;
         }
         if (r.best > 0) store.set(BEST_KEY, String(Math.max(readNum(BEST_KEY), r.best)));
@@ -898,6 +925,7 @@
           : ["Not counted: " + (r.reason || r.status), "warn"]);
         if (r.status === "validated" && r.chain) offerChain(r.chain);
         trackOnchain(r.onchain);
+        showYetiLife(r.yetiLife);
       })
       .catch(e => { if (live()) goStatus(["Not sent to the Ranks: " + e.message, "warn"]); });
   }
@@ -940,7 +968,7 @@
     $("goStats").dataset.n = tiles.length;
     $("goStats").innerHTML = tiles.map(([k, v, col], i) => '<div class="go-tile' + (k === "ZONE" ? " zone" : "") + '" style="--i:' + i + (col ? ";--zc:" + col : "") + '"><span>' + k + "</span><b>" + esc(v) + "</b></div>").join("");
     $("goNotes").innerHTML = "";
-    goStatus(["", ""]);
+    goStatus(["", ""]); showYetiLife(null);
     renderGoQuests();
     // The distance counts up
     cancelAnimationFrame(goAnim);
@@ -1026,9 +1054,24 @@
     el.className = "go-log" + (kind ? " " + kind : "") + (html ? "" : " empty");
     el.innerHTML = html || "";
   }
+  // The Yeti's lifetime record after this run: rank, metres flown and how far to the next rank
+  function showYetiLife(life) {
+    const el = $("goYeti");
+    if (!life) { el.className = "go-yeti empty"; el.innerHTML = ""; return; }
+    const y = yetiOf(S.pilot);
+    if (y) y.life = { meters: life.meters, runs: life.runs, best: life.best, rank: life.rank, onChain: life.onChain };
+    const R = Perks.RANKS, cur = R[life.rank], nx = life.next;
+    const pct = nx ? Math.max(2, Math.min(100, Math.round(((life.meters - cur.at) / (nx.at - cur.at)) * 100))) : 100;
+    el.className = "go-yeti" + (life.rankUp ? " up" : "");
+    el.innerHTML = (life.rankUp ? "<b style='color:#ffc93c'>RANK UP!</b> " : "") + rankChip(life) +
+      "<span>" + life.runs + " run" + (life.runs === 1 ? "" : "s") + (nx ? " · " + esc(distTxt(nx.at - life.meters)) + " to " + esc(nx.name) : " · top rank") + "</span>" +
+      '<div class="bar"><span style="width:' + pct + '%"></span></div>' +
+      "<span>" + (life.onChain ? "Kept with the Yeti NFT on Sui mainnet" : "Goes with the Yeti if it's sold") + "</span>";
+  }
   function trackOnchain(oc) {
     clearTimeout(logTimer);
     goLog("");
+    showYetiLife(null);
     if (!oc || !oc.run) return;
     const shown = S.runCounter;   // stop once another run starts
     goLog("Recording on Sui", "wait");
@@ -1382,7 +1425,8 @@
     const n = yetiNum(e.pilot);
     const ship = n ? "MYSTIC YETI #" + n : "ROCKET";
     const tier = e.lofi && LOFI_TIERS[e.lofi] ? '<span class="lofi-badge t-' + esc(e.lofi) + '" title="Holds LOFI on Sui">' + esc(LOFI_TIERS[e.lofi]) + "</span>" : "";
-    return '<div class="who"><span class="nm">' + esc(e.username) + "</span>" + tier + '</div><div class="ship-line">' + esc(ship) + runLink(e) + "</div>";
+    const tw = e.tw ? '<span class="tw-tag" title="Flown with the trait of the week (2x boost XP)">★ TRAIT</span>' : "";
+    return '<div class="who"><span class="nm">' + esc(e.username) + "</span>" + tier + '</div><div class="ship-line">' + esc(ship) + tw + runLink(e) + "</div>";
   }
   // ---------- Weekly LOFI prize ----------
   // The pool is a contract on Sui mainnet; the server works out this week's winners from the weekly Ranks.

@@ -5,9 +5,12 @@ import { verifySuiSignIn, normalizeAddress, suiClient } from "./sui.mjs";
 import { readChainBoard } from "./board.mjs";
 import { refereeFromSeed, signTicket } from "./ticket.mjs";
 import { signRecord, suiRecorder } from "./runlog.mjs";
+import { rankChain } from "./rank.mjs";
 import { walrus as makeWalrus, DEFAULT_AGGREGATOR, DEFAULT_PUBLISHER } from "./walrus.mjs";
 import Traits from "../public/js/traits.js";
 import Sim from "../public/js/sim.js";
+import Perks from "../public/js/perks.js";
+import Showcase from "../public/js/showcase.js";
 import zlib from "node:zlib";
 import Quests from "../public/js/quests.js";
 import { mutate } from "./store.mjs";
@@ -71,6 +74,13 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
   let prizeP = prize === undefined ? null : Promise.resolve(prize);
   const getPrize = () => (!(PRIZE.package && PRIZE.pool) ? Promise.resolve(null)
     : (prizeP ||= suiClient("mainnet", env.SUI_MAINNET_RPC || "").then((c) => (c ? makePrize({ client: c, poolId: PRIZE.pool, packageId: PRIZE.package }) : null))));
+  // Lifetime Yeti ranks (move-rank/), on Sui mainnet, keyed by each Yeti NFT's object id, so a rank goes with the Yeti
+  // when it's sold. The referee's address records them (it needs a little mainnet SUI). Off until RANK_PACKAGE and RANK_OBJECT are set.
+  const RANK = { package: env.RANK_PACKAGE || "", object: env.RANK_OBJECT || "" };
+  const RANK_ON = !!(referee && RANK.package && RANK.object && env.REFEREE_SEED);
+  let rankP = null;
+  const getRank = () => (!RANK_ON ? Promise.resolve(null) : (rankP ||= suiClient("mainnet", env.SUI_MAINNET_RPC || "").then((c) =>
+    (c ? rankChain({ client: c, seedHex: env.REFEREE_SEED, packageId: RANK.package, ranksId: RANK.object }) : null))));
   async function holdingsOf(id, opts) {
     const l = await getLofi();
     if (!l) throw new HttpError(503, "Can't check Lofi the Yeti holdings right now");
@@ -164,7 +174,12 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
   }
   const config = async () => ({ prize: PRIZE.package && PRIZE.pool ? prizeConf() : null, network: NETWORK, rpc: SUI_RPC || null, package: PACKAGE || null, arcade: ARCADE || null, explorer: EXPLORER,
     walrus: store_.enabled, walrusAggregator: store_.url("x") ? store_.url("x").slice(0, -2) : null, onChain: ON_CHAIN,
-    runLog: LOG_ON ? { package: LOG.package, object: LOG.object } : null });
+    runLog: LOG_ON ? { package: LOG.package, object: LOG.object } : null, traitOfWeek: weeklyTrait(),
+    yetiRanks: RANK_ON ? { network: "mainnet", package: RANK.package, object: RANK.object } : null, ranks: Perks.RANKS });
+  const weeklyTrait = () => {
+    const week = Quests.weekNumber(now()), tw = Perks.traitOfWeek(week);
+    return { week, type: tw.type, value: tw.value, label: Perks.label(tw), endsAt: Quests.nextWeekAt(now()) };
+  };
 
   // ---- runs (same calls the game has always made: start, fly, finish) ----
   async function startRun(req) {
@@ -189,20 +204,21 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
     // Prize mode: every run is paid for on Sui mainnet first (prize::buy_run). One payment = one run.
     let prize = null;
     if (mode === "prize") prize = await prizeRunFor(id, payment);
-    const again = (rid, week) => { const t = open(rid, "run") || {}; return { runId: rid, mode: "prize", week, again: true, seed: t.sd, bankLives: t.bk || 0 }; };
+    const again = (rid, week) => { const t = open(rid, "run") || {}; return { runId: rid, mode: "prize", week, again: true, seed: t.sd, bankLives: t.bk || 0, perks: [], xpMul: 1 }; };
     if (prize && prize.runId) return again(prize.runId, prize.week);
     // The replay referee: the run's world comes from this seed, and the game sends back the rocket's path, which the
     // server replays (POST /api/run/finish). A Cruise run starts with the pilot's banked streak lives; a Cup run with none.
     const seed = crypto.randomBytes(16).toString("hex");
     const bank = prize ? 0 : Math.max(0, Math.floor(((await store.read(questKey(id))).value || {}).lives || 0));
     // The run id is a signed ticket (who, which pilot, when, which mode, the seed), so any server instance can check it later
-    const runId = sign({ k: "run", id, p, yo: yeti && yeti.id ? String(yeti.id) : undefined, t0: now(), exp: now() + RUN_TTL, sd: seed, bk: bank, rv: rulesOf(rules), ...(prize ? { m: "prize", w: prize.week, pay: prize.digest } : {}) });
+    const rv = rulesOf(rules), edge = edgeOf(yeti && yeti.traits, rv, prize ? "prize" : "free");
+    const runId = sign({ k: "run", id, p, yo: yeti && yeti.id ? String(yeti.id) : undefined, t0: now(), exp: now() + RUN_TTL, sd: seed, bk: bank, rv, ...edge, ...(prize ? { m: "prize", w: prize.week, pay: prize.digest } : {}) });
     if (prize && !(await store.create("pay/" + prize.digest, { id, week: prize.week, runId, at: now() }))) {
       // claimed at the same moment by another request: that one's run is the run for this payment
       const a = await prizeRunFor(id, prize.digest);
       return again(a.runId, a.week);
     }
-    return { runId, mode: prize ? "prize" : "free", seed, bankLives: bank, ...(prize ? { week: prize.week } : {}) };
+    return { runId, mode: prize ? "prize" : "free", seed, bankLives: bank, perks: edge.pk || [], xpMul: edge.xm || 1, ...(prize ? { week: prize.week } : {}) };
   }
   // Checks a Prize run payment: the transaction `digest` must hold a RunBought event from this pool, paid by this
   // pilot, this week. Each payment starts one run; asking again with the same payment (say the first start was lost)
@@ -239,7 +255,15 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
   // reports is only compared with it. Returns { rp, path } or { reason }.
   // The game rules a run is flown by (sim.js): the page says which it runs, and the run's ticket keeps it, so a page
   // opened before an update (older rules) is still replayed under the rules it really flew by
-  const rulesOf = (v) => (Number(v) === 2 ? 2 : 1);
+  const rulesOf = (v) => (Number(v) === 3 ? 3 : Number(v) === 2 ? 2 : 1);
+  // A Yeti's Cruise edge (js/perks.js): its trait perks, and double boost XP if it has this week's trait. Only for
+  // pages on rules 3 (older pages don't know perks), and never in the Cup, where every Yeti flies the same.
+  const edgeOf = (traits, rv, mode) => {
+    if (rv < 3 || mode === "prize" || !traits) return {};
+    const pk = Perks.perksOf(traits);
+    const xm = Perks.hasTrait(traits, Perks.traitOfWeek(Quests.weekNumber(now()))) ? 2 : 1;
+    return { pk: pk.length ? pk : undefined, xm: xm === 2 ? 2 : undefined };
+  };
   function replayPath(r, b) {
     if (!r.sd) return { reason: "This run started on an older version of the game. Refresh and fly again" };
     let path;
@@ -248,7 +272,7 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
       path = Buffer.from(b.path, "base64");
       if (b.z) path = zlib.gunzipSync(path, { maxOutputLength: Sim.MAX_STEPS * 2 });
     } catch { return { reason: "The run's path is missing or unreadable" }; }
-    const rp = replay(r.sd, r.bk || 0, new Uint8Array(path.buffer, path.byteOffset, path.length), r.rv || 1);
+    const rp = replay(r.sd, r.bk || 0, new Uint8Array(path.buffer, path.byteOffset, path.length), r.rv || 1, { perks: r.pk, xpMul: r.xm });
     if (!rp.ok) return { reason: rp.reason };
     if (rp.durationMs > now() - r.t0 + CLOCK_SLACK) return { reason: "The run is longer than the time since it started" };
     if (rp.extraSteps > 1) return { reason: "The replay crashed before the run ended (step " + rp.steps + "): the run doesn't match its world" };
@@ -267,7 +291,7 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
     const who = yetiOf(ship, yo, mode === "demo");
     return { runId: runHex, player, mode, week, name, ship: who.ship, pilot: ship, yeti: who.yeti, meters: rp.meters, nearMisses: rp.nearMisses, points, durationMs: rp.durationMs, steps: rp.steps,
       stardust: rp.stardust, powerups: rp.powerups, horns: rp.horns, livesUsed: rp.livesUsed, bankLives: bk || 0, bankLivesUsed: rp.bankLivesUsed, seed: rp.seed,
-      rules: rp.rules || 1, boosts: rp.boosts || [],
+      rules: rp.rules || 1, boosts: rp.boosts || [], perks: rp.perks || [], traitOfWeek: rp.xpMul === 2 || undefined,
       pathHash: crypto.createHash("sha256").update(path).digest("hex"), path: gz.length <= 900_000 ? gz : null, finishedMs: now() };
   };
 
@@ -291,8 +315,12 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
     const seed = crypto.randomBytes(16).toString("hex");
     const pilot = typeof b.pilot === "string" && /^[a-z0-9_-]{1,24}$/i.test(b.pilot) ? b.pilot : "lofi";
     const bank = Math.max(0, Math.min(9, Math.floor(Number(b.bankLives) || 0)));
-    const runId = sign({ k: "demo", id: id || null, p: pilot, t0: now(), exp: now() + RUN_TTL, sd: seed, bk: bank, rv: rulesOf(b.rules), m: b.mode === "prize" ? "prize" : "free" });
-    return { runId, seed, bankLives: bank, demo: true };
+    const mode = b.mode === "prize" ? "prize" : "free", rv = rulesOf(b.rules);
+    // A test flight on a showcase Yeti gets that Yeti's real perks, so anyone can feel them without holding one
+    const show = /^yeti(\d+)$/.exec(pilot) && Showcase.find((y) => "yeti" + y.number === pilot);
+    const edge = edgeOf(show && show.traits, rv, mode);
+    const runId = sign({ k: "demo", id: id || null, p: pilot, t0: now(), exp: now() + RUN_TTL, sd: seed, bk: bank, rv, ...edge, m: mode });
+    return { runId, seed, bankLives: bank, demo: true, perks: edge.pk || [], xpMul: edge.xm || 1 };
   }
   async function finishDemo(b, r) {
     const runKey = "done/" + crypto.createHash("sha256").update(b.runId).digest("hex").slice(0, 32);
@@ -336,7 +364,8 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
     rp.seed = r.sd;
     const onchain = await keepRun(fullRecord(runHex, { player: id, mode: r.m === "prize" ? "prize" : "free", week: r.m === "prize" ? r.w : Quests.weekNumber(now()),
       name, ship: r.p, yo: r.yo, points, rp, path, bk: r.bk }));
-    if (r.m === "prize") return { ...(await finishPrizeRun(id, r, runKey, run, points)), onchain };
+    const yetiLife = r.yo ? await bumpYeti(r.yo, meters).catch((e) => { console.error("yeti rank", e.message); return null; }) : null;
+    if (r.m === "prize") return { ...(await finishPrizeRun(id, r, runKey, run, points)), onchain, yetiLife };
     let earned = null;
     const qrec = await mutate(store, questKey(id), (v) => {
       const spent = Math.min(v.lives || 0, run.bankLivesUsed);
@@ -356,7 +385,7 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
     }, []);
     const rank = board.findIndex((e) => e.id === id) + 1 || null;
     // Free mode's weekly Ranks
-    await weekBoard("free", Quests.weekNumber(now()), { id, name, pilot: r.p, points, meters, lofi: rec.lofi || null });
+    await weekBoard("free", Quests.weekNumber(now()), { id, name, pilot: r.p, points, meters, lofi: rec.lofi || null, ...(r.xm === 2 ? { tw: true } : {}) });
     // Saving on-chain is a second step (POST /api/run/seal): it stores the run on Walrus and signs the ticket.
     // Keeping it out of this call means the game-over card never waits for Walrus.
     let chain = null;
@@ -374,7 +403,7 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
       });
       chain = { run: runHex };
     }
-    return { status: "validated", meters, points, nearMisses: run.nearMisses, rank, best: rec.best, quests: { result: earned, rec: qrec }, chain, onchain };
+    return { status: "validated", meters, points, nearMisses: run.nearMisses, rank, best: rec.best, quests: { result: earned, rec: qrec }, chain, onchain, yetiLife };
   }
 
   // ---- every ranked run: its full record on Walrus, and a record in the run log on Sui ----
@@ -508,14 +537,56 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
       runLog: LOG.object || null, network: NETWORK };
   }
   // Vercel Cron (daily) and anyone holding CRON_SECRET: record whatever is still queued
+  // ---- lifetime Yeti ranks ----
+  // Every ranked run adds to its Yeti's totals (kept under the NFT's object id). A rank-up goes to Sui mainnet at once;
+  // other changes wait for the daily cron, all Yetis in one transaction. Returns what the game-over card shows.
+  async function bumpYeti(objectId, meters) {
+    const key = "yeti/" + objectId;
+    if (RANK_ON && !(await store.read(key)).value) {
+      // First run seen here for this Yeti: start from its on-chain record, if it has one (say the store was reset)
+      const chainRec = await getRank().then((c) => c && c.read(objectId)).catch(() => null);
+      if (chainRec) await store.create(key, { meters: chainRec.meters, runs: chainRec.runs, best: chainRec.best, chain: chainRec });
+    }
+    const before = (await store.read(key)).value || {};
+    const v = await mutate(store, key, (y) => ({ ...y, meters: (y.meters || 0) + meters, runs: (y.runs || 0) + 1, best: Math.max(y.best || 0, meters) }), {});
+    const was = Perks.rankOf(before.meters || 0), now_ = Perks.rankOf(v.meters);
+    if (RANK_ON) {
+      await mutate(store, "rankq", (q) => (q.includes(objectId) ? undefined : [...q, objectId].slice(-5000)), []);
+      if (now_ > ((v.chain && v.chain.rank) || 0)) defer(flushRanks());
+    }
+    return { meters: v.meters, runs: v.runs, best: v.best, rank: now_, rankName: Perks.RANKS[now_].name, rankUp: now_ > was,
+      next: Perks.RANKS[now_ + 1] ? { name: Perks.RANKS[now_ + 1].name, at: Perks.RANKS[now_ + 1].at } : null, onChain: RANK_ON };
+  }
+  async function flushRanks() {
+    const rc = await getRank();
+    if (!rc) return { ranks: 0 };
+    const me = crypto.randomUUID();
+    const lock = await mutate(store, "ranklock", (v) => (v.until > now() ? undefined : { until: now() + 90_000, by: me }), { until: 0 });
+    if (lock.by !== me) return { ranks: 0, busy: true };
+    try {
+      const q = ((await store.read("rankq")).value || []).slice(0, 50);
+      if (!q.length) return { ranks: 0 };
+      const items = [];
+      for (const oid of q) {
+        const y = (await store.read("yeti/" + oid)).value;
+        if (y && y.meters) items.push({ yeti: oid, meters: y.meters, runs: y.runs || 0, best: y.best || 0 });
+      }
+      const digest = items.length ? await rc.submit(items) : null;
+      for (const it of items) await mutate(store, "yeti/" + it.yeti, (y) => ({ ...y, chain: { meters: it.meters, runs: it.runs, best: it.best, rank: Perks.rankOf(it.meters), digest } }), {});
+      await mutate(store, "rankq", (x) => x.filter((o) => !q.includes(o)), []);
+      return { ranks: items.length, digest };
+    } catch (e) { console.error("yeti ranks", e.message); return { ranks: 0, error: e.message }; }
+    finally { await mutate(store, "ranklock", (v) => (v.by === me ? { until: 0 } : undefined), { until: 0 }); }
+  }
   async function cronFlush(req) {
     const want = env.CRON_SECRET;
     if (!want || (req.headers.get("authorization") || "") !== "Bearer " + want) throw new HttpError(401, "Not allowed");
     const r = await flushLog();
+    const ranks = await flushRanks();
     // and store any run file that is still waiting (its blob id is on Sui already)
     let uploaded = 0;
     for (const runHex of ((await store.read("upq")).value || []).slice(0, 20)) if (await uploadRun(runHex)) uploaded++;
-    return { ...r, uploaded };
+    return { ...r, uploaded, yetiRanks: ranks };
   }
 
   // Puts a run on a weekly board if it beats the pilot's best there; returns the board
@@ -638,7 +709,13 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
     const id = needPilot(req);
     const h = await holdingsOf(id, { fresh: new URL(req.url).searchParams.has("fresh") });
     await mutate(store, pilotKey(id), (v) => (v.lofi === h.tier ? undefined : { ...v, lofi: h.tier }), { best: 0 });
-    return { yetis: h.yetis.map((y) => ({ number: y.number, name: y.name, pilot: "yeti" + y.number, traits: y.traits || {} })), lofi: h.lofi, tier: h.tier };
+    const yetis = await Promise.all(h.yetis.map(async (y) => {
+      const life = y.id ? (await store.read("yeti/" + y.id)).value : null;
+      const meters = (life && life.meters) || 0;
+      return { number: y.number, name: y.name, pilot: "yeti" + y.number, traits: y.traits || {}, perks: Perks.perksOf(y.traits || {}),
+        objectId: y.id || null, life: { meters, runs: (life && life.runs) || 0, best: (life && life.best) || 0, rank: Perks.rankOf(meters), onChain: !!(life && life.chain) } };
+    }));
+    return { yetis, lofi: h.lofi, tier: h.tier };
   }
   // LOFI tiers of pilots by address, for the on-chain Ranks (which only know addresses)
   async function holderTiers(req) {
@@ -672,7 +749,7 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
     const w = q.has("week") ? Number(q.get("week")) : cur;
     if (!Number.isInteger(w) || w < 0 || w > cur) throw new HttpError(400, "Bad week");
     const b = (await store.read(weekKey(mode, w))).value || [];
-    const entry = (e, rank) => ({ rank, username: e.name, address: e.id, pilot: e.pilot, points: e.points, meters: e.meters, submittedAt: e.at, lofi: e.lofi || null });
+    const entry = (e, rank) => ({ rank, username: e.name, address: e.id, pilot: e.pilot, points: e.points, meters: e.meters, submittedAt: e.at, lofi: e.lofi || null, ...(e.tw ? { tw: true } : {}) });
     const id = who(req);
     let me = null;
     if (id) { const i = b.findIndex((e) => e.id === id); me = i >= 0 ? entry(b[i], i + 1) : { rank: null, username: (await store.read(pilotKey(id))).value?.name || null }; }

@@ -5,8 +5,8 @@ const Sim = createRequire(import.meta.url)("../public/js/sim.js");
 
 // rules: the game rules version (sim.js). With boost cards (2), the autopilot uses its free reroll on its first pick, then
 // always takes the first card on offer (cards: a function given the pick state can choose instead: 0-2, 3 skip, 4 reroll).
-export function fly(seed, { meters = 300, bankLives = 0, maxSeconds = 600, rules = Sim.RULES_NOW, cards = null } = {}) {
-  const sim = Sim.create({ seed, bankLives, rules }), rec = Sim.recorder();
+export function fly(seed, { meters = 300, bankLives = 0, maxSeconds = 600, rules = Sim.RULES_NOW, cards = null, perks = [], xpMul = 1 } = {}) {
+  const sim = Sim.create({ seed, bankLives, rules, perks, xpMul }), rec = Sim.recorder();
   const choose = cards || ((pk) => (pk.number === 1 && !pk.rerolls ? 4 : 0));
   sim.start();
   const BX = Sim.BOUND_X - 0.4, BY = Sim.BOUND_Y - 0.4, OFF = Sim.HIT_OFFSET_Y;
@@ -54,5 +54,5 @@ export function finishBody(body) {
   let t;
   try { t = JSON.parse(Buffer.from(body.runId.split(".")[0], "base64url").toString()); } catch { return body; }
   if (!t || !t.sd) return body;
-  return { ...body, path: fly(t.sd, { meters: body.meters, bankLives: t.bk || 0, rules: t.rv || 1 }).path };
+  return { ...body, path: fly(t.sd, { meters: body.meters, bankLives: t.bk || 0, rules: t.rv || 1, perks: t.pk || [], xpMul: t.xm || 1 }).path };
 }

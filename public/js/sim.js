@@ -16,6 +16,8 @@
  *      Stardust earns a pick of 1 of 3 cards, with one free reroll per pick. The world stands still while you pick;
  *      the cards on offer come from the run's seed, and each pick, reroll or skip is written into the path, so the
  *      referee replays them exactly.
+ *   3  the same world as 2, plus Mystic Yeti trait perks and the trait of the week's double XP (Cruise only; see
+ *      js/perks.js). The server decides a run's perks from the Yeti's on-chain traits and seals them in the run id.
  */
 (function (root, factory) {
   if (typeof module === "object" && module.exports) module.exports = factory(require("./config.js"), require("./traits.js"));
@@ -75,10 +77,11 @@
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
   // ---------- Rules versions ----------
-  const RULES_NOW = 2;
+  const RULES_NOW = 3;
   const RULES = {
     1: { cfg: { ...config, game: { ...G, zoneFirstMinutes: 2, zoneGrowthMinutes: 2 } }, cards: false },
     2: { cfg: config, cards: true },
+    3: { cfg: config, cards: true },
   };
 
   // ---------- Boost cards ----------
@@ -107,6 +110,7 @@
   // Card actions, written into the path as the pair (-128, action): a step never moves 128 hundredths, so they can't mix up
   const MARK = -128, ACT = { choose0: 0, choose1: 1, choose2: 2, skip: 3, reroll: 4 };
   const RUSH_SECONDS = 20, SHIELD_GRACE = 0.6;
+  const PERK_IDS = ["frost", "gold", "agile", "daring", "charged", "lucky", "stash", "hornet", "scholar"];
 
   // sfc32, seeded from 32 hex characters
   function rng(seedHex) {
@@ -129,7 +133,7 @@
     return s;
   }
 
-  // opts: { seed, bankLives, rules }
+  // opts: { seed, bankLives, rules, perks: [perk ids, rules 3+], xpMul: 1 or 2 (trait of the week, rules 3+) }
   function create(opts) {
     const o = opts || {};
     const RV = RULES[o.rules] ? Number(o.rules) : RULES_NOW, CFG = RULES[RV].cfg, CARDS_ON = RULES[RV].cards;
@@ -148,8 +152,26 @@
       // boost cards
       cardsDone: 0, taken: {}, pick: null, shields: 0, guard: 0, rush: 0, boosts: [],
       mods: { powerTime: 0, pull: 0, near: 0, powerGap: 0, steer: 1 },
+      perks: [], xpMul: 1,
     };
     S.nextPower = P.firstAt + rand(0, 3); S.nextHorn = P.firstAt + rand(30, 60);
+    // Mystic Yeti trait perks (js/perks.js says which Yeti gets which): small sidegrades, never extra speed
+    if (RV >= 3) {
+      const ids = Array.isArray(o.perks) ? o.perks.filter((p) => PERK_IDS.includes(p)).slice(0, 2) : [];
+      S.perks = ids;
+      for (const id of ids) {
+        if (id === "frost") S.shields += 1;
+        else if (id === "gold") S.mods.pull += 1.5;
+        else if (id === "agile") S.mods.steer *= 1.07;
+        else if (id === "daring") S.mods.near += 0.15;
+        else if (id === "charged") S.mods.powerTime += 0.15;
+        else if (id === "lucky") S.mods.powerGap += 0.15;
+        else if (id === "stash") S.meter += 20;
+        else if (id === "hornet") S.nextHorn -= 15;
+        else if (id === "scholar") S.xpMul *= 1.1;
+      }
+      if (Number(o.xpMul) === 2) S.xpMul *= 2;
+    }
     let events = [];
     const emit = (e) => { events.push(e); };
 
@@ -401,7 +423,7 @@
     }
 
     // ---------- Boost cards ----------
-    const xp = () => meters() + S.nearMisses * 10 + S.runDust * 2;
+    const xp = () => Math.floor((meters() + S.nearMisses * 10 + S.runDust * 2) * S.xpMul);
     // 3 different cards the player can still take, weighted by rarity (avoid: the hand being rerolled)
     function draw(avoid) {
       const pool = CARDS.filter((c) => !(c.once && S.taken[c.id]) && !(c.max && (S.taken[c.id] || 0) >= c.max) && !(c.id === "life" && S.lives >= P.maxLives));
@@ -473,7 +495,7 @@
       const m = meters();
       return { meters: m, score: Traits.computeScore(m, S.nearMisses), nearMisses: S.nearMisses, durationMs: Math.round(S.steps * DT * 1000),
         steps: S.steps, dead: S.dead, stardust: S.runDust, powerups: S.runPowerups, horns: S.runHorns, livesUsed: S.livesUsed, bankLivesUsed: S.bankUsed,
-        rules: RV, boosts: S.boosts.slice() };
+        rules: RV, boosts: S.boosts.slice(), perks: S.perks.slice(), xpMul: S.xpMul >= 2 ? 2 : 1 };
     }
     return {
       state: S, start, step, act, legal, moveCap, result, meters, xp, nextPickAt: () => pickAt(S.cardsDone), prevPickAt: () => (S.cardsDone ? pickAt(S.cardsDone - 1) : 0),
@@ -501,8 +523,9 @@
   }
   // Replays a run: the seed, the streak lives it started with, its path and the rules it was flown with (1 for runs
   // from before rules versions existed). The result is the referee's.
-  function replay(seed, bankLives, bytes, rules) {
-    const sim = create({ seed, bankLives, rules: rules || 1 });
+  function replay(seed, bankLives, bytes, rules, extra) {
+    const x = extra || {};
+    const sim = create({ seed, bankLives, rules: rules || 1, perks: x.perks, xpMul: x.xpMul });
     sim.start();
     const d = new Int8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     if (d.length % 2 || d.length / 2 > MAX_STEPS) return { ok: false, reason: "The run's path is malformed" };

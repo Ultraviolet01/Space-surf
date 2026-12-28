@@ -13,7 +13,7 @@ Every run you fly is checked for cheating and saved on a public blockchain (Sui)
 ```mermaid
 flowchart TB
     Start(["🌐 Open the game and<br/>connect your Sui wallet"]) --> Yeti
-    Yeti["🟣 Your own Mystic Yeti<br/>rides the rocket"] --> Fly
+    Yeti["🟣 Your own Mystic Yeti rides the rocket<br/>its traits give it perks in Cruise"] --> Fly
 
     subgraph Fly["🚀 Fly: steer, dodge rocks, it keeps getting faster"]
         direction LR
@@ -31,6 +31,7 @@ flowchart TB
     Check --> Saved["⛓️ Saved on Sui<br/>replay file on Walrus"]
     Saved --> Cruise["🏁 Cruise: weekly leaderboard,<br/>quests, streaks, badges"]
     Saved --> Cup["🏆 Cup: top 10 share<br/>the weekly LOFI prize"]
+    Saved --> Rank["🎖️ Your Yeti's lifetime rank grows<br/>Cadet to Legend, kept with the NFT"]
 ```
 
 ---
@@ -67,6 +68,18 @@ The game is made for **Mystic Yeti** owners (an NFT collection): your own Yeti r
 
 ---
 
+## Your Yeti matters
+
+- **Perks from its traits.** Your Yeti's fur and head gear each give it a small edge in Cruise. For example, a White or
+  Ice Yeti starts every run with a shield, and a Yeti with headphones earns boost cards a bit faster.
+  The Cup has no perks, so the prize race is fair for every Yeti.
+- **Trait of the week.** Every Monday one trait is picked. Yetis that have it earn **double boost XP** all week.
+- **A rank for life.** Every run adds to your Yeti's distance flown, and it climbs from **Cadet** to **Pilot**, **Ace**,
+  **Captain**, **Commander** and **Legend**. The rank is saved on Sui under the Yeti itself, so if you sell your Yeti,
+  its rank goes with it. A high-rank Yeti is worth more.
+
+---
+
 ## Why you can trust the scores
 
 In most web games, a clever player could fake their score. Space Surf stops that:
@@ -100,6 +113,7 @@ So the leaderboard only shows runs that really happened.
 | **Walrus** | Public storage for files, built for Sui. It keeps each run's full replay |
 | **Wallet** | An app that holds your digital items and proves who you are. You only need one for the leaderboard |
 | **Mystic Yeti** | An NFT collection. Owning one lets you fly it in the game |
+| **Trait** | A feature of your Yeti, like its fur colour or its hat. Traits give your Yeti perks |
 | **LOFI** | The token used for the Cup's entry fee and prizes |
 | **Referee** | The part of our server that replays every run to make sure it's real |
 

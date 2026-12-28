@@ -26,6 +26,7 @@ await page.addInitScript(({ address, pub }) => {
 }, { address: wallet.address, pub: [...wallet.keypair.getPublicKey().toRawBytes()] });
 await page.goto("http://localhost:3196/", { waitUntil: "load" });
 await page.waitForSelector("#playBtn"); await page.waitForTimeout(1000);
+if (await page.isVisible("#tourCard.show")) await page.click("#tourClose");   // the tour pops up on a first visit
 await page.click("#pilotChip");
 await page.waitForSelector('.pilot-card.yeti[data-pilot="yeti4526"]', { timeout: 30000 });
 await page.click('.pilot-card.yeti[data-pilot="yeti4526"]'); await page.waitForTimeout(2500);
