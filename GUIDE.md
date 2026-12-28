@@ -64,6 +64,11 @@ flowchart TB
 | What you get | A spot on the weekly leaderboard, quests, badges and daily streaks | A chance to win the weekly LOFI prize |
 | Who wins | Bragging rights | The top 10 players of the week share the prize |
 
+**Fair play in the Cup.** Every Cup run is replayed by the game's server, then checked for how the rocket moves.
+People steer smoothly; a program that writes the run for itself tends to jump to full speed and stop dead. A run that
+looks like that is marked **IN REVIEW** on the Cup board, and the week's prize is paid only after the Cup's organiser
+has looked at it: they either clear it or remove it from that week's board.
+
 The game is made for **Mystic Yeti** owners (an NFT collection): your own Yeti rides the rocket.
 
 ---

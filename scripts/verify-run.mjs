@@ -5,6 +5,7 @@ import crypto from "node:crypto";
 import zlib from "node:zlib";
 import { createRequire } from "node:module";
 const Sim = createRequire(import.meta.url)("../public/js/sim.js");
+const { botCheck } = await import("../server/botcheck.mjs");
 
 const [blobId, agg = "https://aggregator.walrus-testnet.walrus.space"] = process.argv.slice(2);
 if (!blobId) { console.error("usage: node scripts/verify-run.mjs <blob id> [aggregator]"); process.exit(2); }
@@ -23,5 +24,8 @@ const same = rp.ok && rp.meters === record.meters && rp.nearMisses === record.ne
 console.log("path matches its hash:", hashOk ? "yes" : "NO");
 console.log(`replay: ${rp.ok ? rp.meters + " m, " + rp.nearMisses + " near misses, " + (rp.durationMs / 1000).toFixed(1) + " s" : rp.reason}`);
 console.log(`record: ${record.meters} m, ${record.nearMisses} near misses (${record.name}, ${record.ship || "Lofi"}${record.yeti && record.yeti.objectId ? " " + record.yeti.objectId.slice(0, 10) + "…" : ""}, ${record.mode === "prize" ? "Cup" : record.mode === "demo" ? "demo run" : "Cruise"}, rules v${record.rules || 1}${record.boosts && record.boosts.length ? ", boosts: " + record.boosts.join(", ") : ""}${record.perks && record.perks.length ? ", perks: " + record.perks.join(", ") : ""}${record.traitOfWeek ? ", trait of the week (2x XP)" : ""})`);
+// The Cup's bot check (server/botcheck.mjs): how the rocket moved, step to step
+const bc = botCheck(record.seed, record.bankLives || 0, new Uint8Array(raw), record.rules || 1, { perks: record.perks, xpMul: record.traitOfWeek ? 2 : 1 });
+console.log(`bot check: ${Math.round(bc.stats.fullShare * 100)}% of moves at top speed, ${bc.stats.deadStops} dead stops (${bc.stats.deadPerMin}/min): ${bc.flags.length ? "FLAGGED (" + bc.flags.map((f) => f.code).join(", ") + ")" : "moves like the game's controls"}`);
 console.log(signed && hashOk && same ? "VERIFIED: the replay gives exactly the recorded run" : "DOES NOT MATCH");
 process.exit(signed && hashOk && same ? 0 : 1);

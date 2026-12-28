@@ -1456,7 +1456,9 @@
     const ship = n ? "MYSTIC YETI #" + n : "ROCKET";
     const tier = e.lofi && LOFI_TIERS[e.lofi] ? '<span class="lofi-badge t-' + esc(e.lofi) + '" title="Holds LOFI on Sui">' + esc(LOFI_TIERS[e.lofi]) + "</span>" : "";
     const tw = e.tw ? '<span class="tw-tag" title="Flown with the trait of the week (2x boost XP)">★ TRAIT</span>' : "";
-    return '<div class="who"><span class="nm">' + esc(e.username) + "</span>" + tier + '</div><div class="ship-line">' + esc(ship) + tw + runLink(e) + "</div>";
+    // a Cup run the bot check flagged: it counts, and its prize is paid once the Cup admin has looked at it
+    const rv = e.inReview ? '<span class="rv-tag" title="This run is checked by the Cup admin before the prize is paid (bot check)">IN REVIEW</span>' : "";
+    return '<div class="who"><span class="nm">' + esc(e.username) + "</span>" + tier + '</div><div class="ship-line">' + esc(ship) + tw + rv + runLink(e) + "</div>";
   }
   // ---------- Weekly LOFI prize ----------
   // The pool is a contract on Sui mainnet; the server works out this week's winners from the weekly Ranks.
@@ -1505,7 +1507,7 @@
     if (btn) btn.onclick = () => (S.token ? flyFrom("prize")() : connectWallet());
     const me = r.me;
     const rows = plan.winners.map((e) =>
-      '<div class="lb-row lb-entry' + (me && e.address === me.address ? " mine" : "") + '"><div class="rk">' + e.rank + '</div><div class="names">' + entryNames({ username: e.name, pilot: e.pilot, lofi: e.lofi }) + "</div>" +
+      '<div class="lb-row lb-entry' + (me && e.address === me.address ? " mine" : "") + '"><div class="rk">' + e.rank + '</div><div class="names">' + entryNames({ username: e.name, pilot: e.pilot, lofi: e.lofi, inReview: e.review === "pending" }) + "</div>" +
         '<div class="wp-pts">' + e.points.toLocaleString("en-US") + ' <small>pts</small></div><div class="big wp-amt">' + esc(units(e.amount, dec)) + " <small>" + sym + "</small></div></div>");
     $("prizeList").innerHTML = rows.length ? rows.join("") : '<div class="lb-empty"><div class="t">NO CUP RUNS YET</div><p>Fly a Cup run this week to take first place.</p></div>';
     const st = $("prizeStatus");

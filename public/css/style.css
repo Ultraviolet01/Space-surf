@@ -1336,6 +1336,7 @@ body.picking #zoneBanner, body.picking #pickupPop, body.picking #nearMiss, body.
 .go-yeti .bar span { display: block; height: 100%; background: linear-gradient(90deg, #4fc3f7, #ffc93c); }
 .go-yeti.up .ye-rank { animation: rankUp 1.2s ease-out 2; }
 @keyframes rankUp { 0% { transform: scale(1); } 30% { transform: scale(1.25); filter: brightness(1.4); } 100% { transform: scale(1); } }
+.rv-tag { display: inline-block; margin-left: 6px; padding: 0 5px; border-radius: 4px; font-size: 9px; font-weight: 800; letter-spacing: .5px; color: #210a04; background: #ff9a7a; vertical-align: 1px; }
 .tw-tag { display: inline-block; margin-left: 6px; padding: 0 5px; border-radius: 4px; font-size: 9px; font-weight: 800; letter-spacing: .5px; color: #1a1200; background: #ffc93c; vertical-align: 1px; }
 
 /* Tour: this week's 5 traits under the "Your Yeti matters" step */

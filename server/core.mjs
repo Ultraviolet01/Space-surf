@@ -17,6 +17,7 @@ import { mutate } from "./store.mjs";
 const DAY_S = 86_400;
 import { lofi as makeLofi, YETI_IMAGE } from "./lofi.mjs";
 import { prizePool as makePrize, splitPrize, formatUnits, LOFI_COIN, LOFI_DECIMALS } from "./prize.mjs";
+import { botCheck, trace as pathTrace } from "./botcheck.mjs";
 
 // The game's own distance maths (the same file the browser runs), so the server and the game always agree
 const maxMeters = (seconds) => Traits.maxPossibleMeters(seconds) + 5;
@@ -65,6 +66,9 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
     (c ? suiRecorder({ client: c, seedHex: env.REFEREE_SEED, packageId: LOG.package, logId: LOG.object }) : null))));
   // Lofi the Yeti holdings (Mystic Yetis and LOFI) are read from Sui mainnet, whatever network the game runs on
   let lofiP = lofi === undefined ? null : Promise.resolve(lofi);
+  // mainnet client for zkLogin review signatures (tests that pass their own `sui` get that instead: no network)
+  let mainP = sui === undefined ? null : Promise.resolve(sui);
+  const getMainnet = () => (mainP ||= suiClient("mainnet", env.SUI_MAINNET_RPC || ""));
   const getLofi = () => (lofiP ||= suiClient("mainnet", env.SUI_MAINNET_RPC || "").then((c) => (c ? makeLofi({ client: c }) : null)));
   // The weekly LOFI prize pool, a separate contract on Sui mainnet (move-prize/). Off until PRIZE_PACKAGE and PRIZE_POOL are set.
   const PRIZE = { package: env.PRIZE_PACKAGE || "", pool: env.PRIZE_POOL || "", coin: env.PRIZE_COIN || LOFI_COIN,
@@ -390,7 +394,17 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
     const onchain = await keepRun(fullRecord(runHex, { player: id, mode: r.m === "prize" ? "prize" : "free", week: r.m === "prize" ? r.w : Quests.weekNumber(now()),
       name, ship: r.p, yo: r.yo, points, rp, path, bk: r.bk }));
     const yetiLife = r.yo ? await bumpYeti(r.yo, rp).catch((e) => { console.error("yeti rank", e.message); return null; }) : null;
-    if (r.m === "prize") return { ...(await finishPrizeRun(id, r, runKey, run, points)), onchain, yetiLife };
+    if (r.m === "prize") {
+      // Cup runs get a bot check: a flagged run still counts, but its prize waits for the Cup admin's review
+      const bot = botCheck(r.sd, r.bk || 0, new Uint8Array(path.buffer, path.byteOffset, path.length), r.rv || 1, { perks: r.pk, xpMul: r.xm });
+      if (bot.flags.length) {
+        // kept for the reviewer (the run log drops its copy of the path once the run's file is on Walrus)
+        await store.put("cupcheck/" + runHex, { run: runHex, player: id, name, week: r.w, meters, points, durationMs, seed: r.sd, bk: r.bk || 0, rules: r.rv || 1,
+          path: zlib.gzipSync(path).toString("base64"), check: bot, at: now() });
+        await expire("cupcheck/" + runHex, 90 * DAY_S);
+      }
+      return { ...(await finishPrizeRun(id, r, runKey, run, points, bot)), onchain, yetiLife };
+    }
     let earned = null;
     const qrec = await mutate(store, questKey(id), (v) => {
       const spent = Math.min(v.lives || 0, run.bankLivesUsed);
@@ -658,14 +672,17 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
   }
   // A Prize run: a plain, fair run. No quests, streak or banked lives; it goes on the Prize board of the week it was
   // paid for, which decides that week's LOFI prize. Prize runs aren't saved to the testnet arcade.
-  async function finishPrizeRun(id, r, runKey, run, points) {
+  async function finishPrizeRun(id, r, runKey, run, points, bot = { flags: [] }) {
     await mutate(store, "pay/" + r.pay, (v) => ({ ...v, done: true, points }), { id });
     const rec = (await store.read(pilotKey(id))).value || {};
     if (now() > cupFinalAt(r.w)) return { status: "rejected", mode: "prize", reason: "Week " + r.w + "'s Cup is closed", meters: 0 };
-    const board = await weekBoard("prize", r.w, { id, name: rec.name || "Pilot", pilot: r.p, points, meters: run.meters, lofi: rec.lofi || null, run: runKey.slice(5) });
+    const out = { status: "validated", mode: "prize", meters: run.meters, points, nearMisses: run.nearMisses, week: r.w, quests: null, chain: null };
+    if ((await cupReview(r.w)).dq[id]) return { ...out, rank: null, best: points, note: "Your Cup runs for this week were disqualified after review" };
+    const flags = bot.flags.length ? bot.flags : undefined;
+    const board = await weekBoard("prize", r.w, { id, name: rec.name || "Pilot", pilot: r.p, points, meters: run.meters, lofi: rec.lofi || null, run: runKey.slice(5), flags });
     const rank = board.findIndex((e) => e.id === id) + 1 || null;
     const mine = board[rank - 1];
-    return { status: "validated", mode: "prize", meters: run.meters, points, nearMisses: run.nearMisses, rank, best: mine ? mine.points : points, week: r.w, quests: null, chain: null };
+    return { ...out, rank, best: mine ? mine.points : points, ...(flags ? { inReview: true } : {}) };
   }
 
   // Stores the run's full record on Walrus, then signs the ticket (with the blob id in it) for the player's wallet.
@@ -804,7 +821,9 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
     const w = q.has("week") ? Number(q.get("week")) : cur;
     if (!Number.isInteger(w) || w < 0 || w > cur) throw new HttpError(400, "Bad week");
     const b = (await store.read(weekKey(mode, w))).value || [];
-    const entry = (e, rank) => ({ rank, username: e.name, address: e.id, pilot: e.pilot, points: e.points, meters: e.meters, submittedAt: e.at, lofi: e.lofi || null, ...(e.tw ? { tw: true } : {}) });
+    const rv = mode === "prize" ? await cupReview(w) : null;
+    const entry = (e, rank) => ({ rank, username: e.name, address: e.id, pilot: e.pilot, points: e.points, meters: e.meters, submittedAt: e.at, lofi: e.lofi || null, ...(e.tw ? { tw: true } : {}),
+      ...(rv && reviewOf(rv, e) === "pending" ? { inReview: true } : {}) });
     const id = who(req);
     let me = null;
     if (id) { const i = b.findIndex((e) => e.id === id); me = i >= 0 ? entry(b[i], i + 1) : { rank: null, username: (await store.read(pilotKey(id))).value?.name || null }; }
@@ -814,18 +833,22 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
   // ---- Prize mode's weekly LOFI prize ----
   // Week w's prize: a part of the sponsor balance plus every run fee paid that week, split among the top 10 of that
   // week's Prize board (players who bought a run that week). Amounts are raw coin units (strings).
-  function prizePlan(w, st, board) {
+  function prizePlan(w, st, board, rv = { runs: {}, dq: {} }) {
     const sponsor = BigInt(st.sponsor);
     let part = PRIZE.weekly ? BigInt(Math.round(Number(PRIZE.weekly) * 100)) * 10n ** BigInt(PRIZE.decimals) / 100n : sponsor * BigInt(Math.round(PRIZE.share * 100)) / 10000n;
     if (part > sponsor) part = sponsor;
     const paid = new Set(st.players.map((a) => normalizeAddress(a)));
-    const top = board.filter((e) => paid.has(normalizeAddress(e.id))).slice(0, 10);
+    const top = board.filter((e) => paid.has(normalizeAddress(e.id)) && !rv.dq[e.id]).slice(0, 10);
     if (!top.length) part = 0n;
     const fees = BigInt(st.fees), total = part + fees;
     const shares = top.length ? splitPrize(total, top.length) : [];
+    const winners = top.map((e, i) => ({ rank: i + 1, address: e.id, name: e.name, pilot: e.pilot, points: e.points, lofi: e.lofi || null, run: e.run || null, amount: String(shares[i]),
+      ...(e.flags ? { flags: e.flags, review: reviewOf(rv, e) } : {}) }));
+    // A winning run the bot check flagged holds the week's payout until the Cup admin clears or disqualifies it
+    const pending = winners.filter((e) => e.review === "pending").length;
     return {
       week: w, paid: st.paid, sponsorAmount: String(part), feesAmount: String(fees), total: String(total), players: st.players.length, runs: Number(st.runs || 0),
-      winners: top.map((e, i) => ({ rank: i + 1, address: e.id, name: e.name, pilot: e.pilot, points: e.points, lofi: e.lofi || null, run: e.run || null, amount: String(shares[i]) })),
+      winners, review: { pending, disqualified: Object.keys(rv.dq).length }, ready: !pending,
     };
   }
   const prizeConf = () => ({ enabled: true, network: "mainnet", package: PRIZE.package, pool: PRIZE.pool, coin: PRIZE.coin, decimals: PRIZE.decimals, symbol: PRIZE.symbol });
@@ -839,7 +862,7 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
     if (!pz) return { enabled: false, week: w, endsAt: Quests.nextWeekAt(now()) };
     const st = await readPrize(pz, w, new URL(req.url).searchParams.get("fresh") === "1");
     const board = (await store.read(weekKey("prize", w))).value || [];
-    const plan = prizePlan(w, st, board);
+    const plan = prizePlan(w, st, board, await cupReview(w));
     const id = who(req);
     let me = null;
     if (id) { const i = board.findIndex((e) => e.id === id); me = { address: id, rank: i >= 0 ? i + 1 : null, points: i >= 0 ? board[i].points : 0 }; }
@@ -850,17 +873,75 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
       totalPaid: String(st.totalPaid), totalDeposited: String(st.totalDeposited), plan, me,
       text: { sponsor: f(st.sponsor), runFee: f(st.runFee), total: f(plan.total), fees: f(plan.feesAmount), sponsorPart: f(plan.sponsorAmount), totalPaid: f(st.totalPaid) } };
   }
-  // A finished week's final winners, for the admin's payout (prize.html)
+  // A week's winners for the admin's payout (prize.html): final once its last Cup run can't land any more
   async function prizeWeek(req) {
     const pz = await getPrize();
     if (!pz) throw new HttpError(404, "The prize pool isn't set up yet");
     const w = Number(new URL(req.url).searchParams.get("w"));
     const cur = Quests.weekNumber(now());
-    if (!Number.isInteger(w) || w < 0 || w >= cur) throw new HttpError(400, "Pick a week that has ended");
+    // the current week too (not payable yet), so flagged Cup runs can be reviewed as they come in
+    if (!Number.isInteger(w) || w < 0 || w > cur) throw new HttpError(400, "Pick this week or one that has ended");
     const st = await readPrize(pz, w, true);
     const board = (await store.read(weekKey("prize", w))).value || [];
+    const rv = await cupReview(w);
+    const plan = prizePlan(w, st, board, rv);
+    // flagged runs below the prize places too, so the admin can look at them before they move up
+    const flagged = board.filter((e) => e.flags && !rv.dq[e.id]).map((e) => ({ address: e.id, name: e.name, points: e.points, run: e.run, flags: e.flags, review: reviewOf(rv, e) }));
     return { ...prizeConf(), currentWeek: cur, startsAt: ((w * 7) - 3) * DAY, endsAt: ((w + 1) * 7 - 3) * DAY, finalAt: cupFinalAt(w), final: now() >= cupFinalAt(w),
-      sponsor: String(st.sponsor), plan: prizePlan(w, st, board) };
+      sponsor: String(st.sponsor), plan, flagged, disqualified: Object.entries(rv.dq).map(([address, d]) => ({ address, ...d })) };
+  }
+
+  // ---- Cup review: bot-flagged runs wait for the Cup admin before payout ----
+  // "cupreview/<week>": { runs: { <run>: { decision, by, at } }, dq: { <address>: { run, name, points, at } } }
+  const cupReview = async (w) => { const v = (await store.read("cupreview/" + w)).value || {}; return { runs: v.runs || {}, dq: v.dq || {} }; };
+  const reviewOf = (rv, e) => (!e.flags ? null : rv.runs[e.run] ? rv.runs[e.run].decision : "pending");
+  const REVIEW_TTL = 10 * 60_000;
+  // The admin's wallet signs one decision: "Space Surf Cup review / Pool / Week / Run / Decision / Time" (signPersonalMessage:
+  // nothing is sent to the chain). Only the wallet holding this pool's PrizeAdmin key, the one that pays, can decide.
+  async function reviewRun(req) {
+    const pz = await getPrize();
+    if (!pz) throw new HttpError(404, "The prize pool isn't set up yet");
+    const { address: addr, message, signature } = await body(req);
+    const address = normalizeAddress(clean(addr));
+    if (!address || typeof message !== "string" || message.length > 600) throw new HttpError(400, "Sign a review decision first");
+    const lines = message.split("\n"), f = Object.fromEntries(lines.slice(1).map((l) => l.split(": ")).filter((x) => x.length === 2));
+    if (lines[0] !== "Space Surf Cup review" || normalizeAddress(f.Pool || "") !== normalizeAddress(PRIZE.pool)) throw new HttpError(400, "That isn't a review of this Cup");
+    const w = Number(f.Week), run = f.Run, decision = f.Decision, at = Number(f.Time);
+    if (!Number.isInteger(w) || !/^[0-9a-f]{32}$/.test(run || "") || !["clear", "disqualify"].includes(decision)) throw new HttpError(400, "Bad review decision");
+    if (!(Math.abs(now() - at) < REVIEW_TTL)) throw new HttpError(400, "That signature is too old. Sign the decision again");
+    if (!(await verifySuiSignIn({ message, signature, address, client: await getMainnet() }))) throw new HttpError(401, "The signature doesn't match the wallet");
+    let admin;
+    try { admin = await pz.isAdmin(address); }
+    catch (e) { console.error("prize admin", e.message); throw new HttpError(503, "Couldn't check the admin key on Sui mainnet. Try again in a moment."); }
+    if (!admin) throw new HttpError(403, "Only the wallet holding this Cup's admin key can review runs");
+    const st = await readPrize(pz, w, true);
+    if (st.paid) throw new HttpError(409, "Week " + w + " was already paid");
+    const board = (await store.read(weekKey("prize", w))).value || [];
+    const e = board.find((x) => x.run === run);
+    const rv = await cupReview(w);
+    if (!e) {
+      if (Object.values(rv.dq).some((d) => d.run === run)) return { week: w, run, decision: "disqualify", already: true };
+      throw new HttpError(404, "That run isn't on week " + w + "'s Cup board");
+    }
+    await mutate(store, "cupreview/" + w, (v) => {
+      v.runs = v.runs || {}; v.dq = v.dq || {};
+      v.runs[run] = { decision, by: address, at: now() };
+      if (decision === "disqualify") v.dq[e.id] = { run, name: e.name, points: e.points, at: now() };
+      return v;
+    }, {});
+    // A disqualified pilot leaves the week's board (and later runs that week don't go on it); the next pilots move up
+    if (decision === "disqualify") await mutate(store, weekKey("prize", w), (b) => b.filter((x) => x.id !== e.id), []);
+    return { week: w, run, decision };
+  }
+  // A flagged Cup run's motion and bot check, for the reviewer: where the rocket was over the run
+  async function runTrace(req) {
+    const run = new URL(req.url).searchParams.get("run") || "";
+    if (!/^[0-9a-f]{32}$/.test(run)) throw new HttpError(400, "Bad run");
+    const rec = (await store.read("cupcheck/" + run)).value;
+    if (!rec) throw new HttpError(404, "No flagged Cup run under that id");
+    const raw = zlib.gunzipSync(Buffer.from(rec.path, "base64"));
+    return { run, name: rec.name, meters: rec.meters, points: rec.points, durationMs: rec.durationMs, week: rec.week, check: rec.check,
+      trace: pathTrace(new Uint8Array(raw.buffer, raw.byteOffset, raw.length)) };
   }
 
   // ---- router ----
@@ -888,6 +969,8 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
     "GET /api/ranks": ranks,
     "GET /api/prize": prizeInfo,
     "GET /api/prize/week": prizeWeek,
+    "POST /api/prize/review": reviewRun,
+    "GET /api/prize/trace": runTrace,
   };
 
   async function handle(req) {

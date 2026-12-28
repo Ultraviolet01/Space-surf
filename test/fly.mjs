@@ -9,42 +9,46 @@ export function fly(seed, { meters = 300, bankLives = 0, maxSeconds = 600, rules
   const sim = Sim.create({ seed, bankLives, rules, perks, xpMul }), rec = Sim.recorder();
   const choose = cards || ((pk) => (pk.number === 1 && !pk.rerolls ? 4 : 0));
   sim.start();
-  const BX = Sim.BOUND_X - 0.4, BY = Sim.BOUND_Y - 0.4, OFF = Sim.HIT_OFFSET_Y;
   let goal = { x: 0, y: 0 }, replan = 0;
   while (!sim.state.dead && sim.meters() < meters && sim.state.steps < maxSeconds * 60) {
-    const S = sim.state, speed = sim.speed();
+    const S = sim.state;
     if (sim.picking()) {
       const code = choose(S.pick);
       if (sim.act(code) === null) throw new Error("autopilot made a card action that isn't allowed");
       rec.mark(code);
       continue;
     }
-    if (--replan <= 0) {
-      // Pick the spot with the most room from where everything ahead will be when it gets here
-      const ahead = S.obstacles.filter((o) => o.z < 1 && o.z > -speed * 1.3).map((o) => {
-        const t = Math.max(0, -o.z / speed);
-        return { x: o.x + o.vx * t, y: o.y + o.vy * t - OFF, r: o.hitR + Sim.HIT_R + 0.35, t };
-      });
-      let best = -Infinity;
-      for (let gx = -BX; gx <= BX + 1e-9; gx += BX / 7) for (let gy = -BY; gy <= BY + 1e-9; gy += BY / 4) {
-        let room = Infinity;
-        for (const a of ahead) {
-          // closer in time counts more; how far the rocket must travel to get there counts against a spot
-          const d = Math.sqrt((gx - a.x) ** 2 + (gy - a.y) ** 2) - a.r;
-          room = Math.min(room, d * (1 + a.t));
-        }
-        const travel = Math.sqrt((gx - S.x) ** 2 + (gy - S.y) ** 2);
-        const score = Math.min(room, 50) - travel * 0.15;
-        if (score > best) { best = score; goal = { x: gx, y: gy }; }
-      }
-      replan = 3;
-    }
+    if (--replan <= 0) { goal = pickGoal(sim, goal); replan = 3; }
     const q = sim.legal(goal.x, goal.y);
     rec.push(q.qx, q.qy);
     if (sim.step(q.qx, q.qy) === null) throw new Error("autopilot made an illegal move");
   }
   const bytes = rec.bytes();
   return { path: Buffer.from(bytes).toString("base64"), bytes, result: sim.result() };
+}
+
+// Where the autopilot wants the rocket: the spot with the most room from where everything ahead will be when it gets
+// there (what a perfect player would aim for)
+export function pickGoal(sim, goal = { x: 0, y: 0 }) {
+  const S = sim.state, speed = sim.speed();
+  const BX = Sim.BOUND_X - 0.4, BY = Sim.BOUND_Y - 0.4, OFF = Sim.HIT_OFFSET_Y;
+  const ahead = S.obstacles.filter((o) => o.z < 1 && o.z > -speed * 1.3).map((o) => {
+    const t = Math.max(0, -o.z / speed);
+    return { x: o.x + o.vx * t, y: o.y + o.vy * t - OFF, r: o.hitR + Sim.HIT_R + 0.35, t };
+  });
+  let best = -Infinity;
+  for (let gx = -BX; gx <= BX + 1e-9; gx += BX / 7) for (let gy = -BY; gy <= BY + 1e-9; gy += BY / 4) {
+    let room = Infinity;
+    for (const a of ahead) {
+      // closer in time counts more; how far the rocket must travel to get there counts against a spot
+      const d = Math.sqrt((gx - a.x) ** 2 + (gy - a.y) ** 2) - a.r;
+      room = Math.min(room, d * (1 + a.t));
+    }
+    const travel = Math.sqrt((gx - S.x) ** 2 + (gy - S.y) ** 2);
+    const score = Math.min(room, 50) - travel * 0.15;
+    if (score > best) { best = score; goal = { x: gx, y: gy }; }
+  }
+  return goal;
 }
 
 // For tests: a /api/run/finish body with no path gets a real one, flown by the autopilot from the run's own seed (read from

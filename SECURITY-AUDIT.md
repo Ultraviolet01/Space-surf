@@ -23,7 +23,7 @@ This is an internal review, written with an AI assistant. It is not a third-part
 | 1 | Cup: one entry fee could buy many tries at the same world | Medium | **Fixed** |
 | 2 | Cup: a week could be paid out before its last runs had landed | Medium | **Fixed** |
 | 3 | Yeti roles: one Yeti the chain refuses blocked every role update | Medium (availability) | **Fixed** |
-| 4 | The player knows the run's seed, so a bot can compute a perfect run | Medium | Open, inherent; partly mitigated |
+| 4 | The player knows the run's seed, so a bot can compute a perfect run | Medium | Open, inherent; mitigated: bot-like Cup runs are held for review before payout |
 | 5 | Trust in the referee key and the prize admin | Trust model | Documented |
 | 6 | One key signs tickets and also pays gas on both networks | Low | Open, recommendation |
 | 7 | Arcade tickets don't expire | Low | Open, testnet stats only |
@@ -101,9 +101,17 @@ most for the Cup, where LOFI is at stake.
 - **The admin can check winners before paying.** The payout page now links each winner's run (fix 2).
 - **A run can't be longer than real time.** Its length can't exceed the time since its run token was issued, so a bot still has to wait out a long run.
 - **One entry is one try.** Fix 1 stops anyone rehearsing a paid world.
+- **Bot check, with review before payout (follow-up).** Every Cup run is checked for how the rocket moves from one
+  1/60 s step to the next (`server/botcheck.mjs`). The game's keyboard and mouse never reach the rocket's top speed and
+  slow down gradually; touch eases in and out. A program writing the path moves at top speed or not at all, and stops
+  dead. A run is flagged at 90%+ of moves at top speed (people: at most 79% in tests, on touch) or 4+ dead stops a
+  minute (people: never 4 in a run). A flagged run stays on the board, marked IN REVIEW, and **a week with a flagged
+  run in its top 10 can't be paid** until the wallet holding the pool's `PrizeAdmin` key clears or disqualifies it
+  on `/prize.html`, with a chart of the run's motion. Each decision is a signed message from that wallet, checked
+  against the key's owner on mainnet. Tested on every run in the testnet run log, on hundreds of runs flown through
+  copies of the game's own controls (`test/hands.mjs`, 12 to 120 frames a second), and on the test autopilot.
 
-**Possible next steps:**
-- Check whether the inputs look human (reaction times, how smooth the steering is), and flag runs for review.
+**Still open:** a bot that copies the game's own steering code passes the check. Next steps, if that happens:
 - Reveal the world in chunks as the run goes, so no one sees the whole world in advance.
 - Cap Cup prizes for players with no history.
 
@@ -211,7 +219,7 @@ claimed atomically, flown once, and bound to the pilot who paid. The 30-second r
 
 | Suite | Result |
 |---|---|
-| Unit tests (`npm test`) | 57 passed, including the 3 audit tests and the 2 follow-up tests |
+| Unit tests (`npm test`) | 62 passed, including the 3 audit tests and 7 follow-up tests (tokens, payments, bot check and review) |
 | Move: arcade | 7 passed |
 | Move: run log | 6 passed |
 | Move: prize | 18 passed |
@@ -231,6 +239,7 @@ wallet:
 - **Finding 8:** sign-in tokens now last 30 days.
 - **Finding 10:** every Cup payment in a transaction starts its own run.
 - **Browser tests on GitHub:** the full-game and judges' tour tests now run in Chrome on every push.
+- **Finding 4:** bot-like Cup runs are flagged and held for the Cup admin's review before the week is paid.
 
 Still waiting on the owner's wallet:
 
@@ -238,4 +247,3 @@ Still waiting on the owner's wallet:
 - **Finding 7:** tickets that expire (an upgrade of the testnet arcade contract).
 - **Opening the Cup:** its first sponsor deposit.
 
-Finding 4 (bots in the Cup) needs a design decision.

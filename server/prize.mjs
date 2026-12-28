@@ -14,6 +14,7 @@ const Balance = bcs.struct("Balance", { value: bcs.u64() });
 export const PoolBcs = bcs.struct("Pool", { id: bcs.Address, sponsor: Balance, run_fee: bcs.u64(), weeks: Table, paid: Table,
   total_deposited: bcs.u64(), total_paid: bcs.u64() });
 export const WeekBcs = bcs.struct("Week", { fees: Balance, players: Table, runs: bcs.u64() });
+export const AdminBcs = bcs.struct("PrizeAdmin", { id: bcs.Address, pool: bcs.Address });
 export const RunBoughtBcs = bcs.struct("RunBought", { pool: bcs.Address, week: bcs.u64(), player: bcs.Address, fee: bcs.u64(), run: bcs.u64() });
 
 // Splits `total` (BigInt) among n winners like pay_out in prize.move: shares scaled to the first n places, dust to 1st
@@ -106,5 +107,16 @@ export function prizePool({ client, poolId, packageId, ttlMs = 30_000, now = Dat
   }
   // The first of them, or null
   const runPayment = async (digest, player, opts) => (await runPayments(digest, player, opts))[0] || null;
-  return { state, runPayment, runPayments };
+  // Whether `address` holds this pool's PrizeAdmin key (the key that sets the fee and pays the weeks)
+  async function isAdmin(address) {
+    const want = normalizeSuiAddress(poolId);
+    let cursor = null;
+    do {
+      const r = await client.core.listOwnedObjects({ owner: address, type: normalizeSuiAddress(packageId) + "::prize::PrizeAdmin", cursor, limit: 50, include: { content: true } });
+      for (const o of r.objects || []) if (normalizeSuiAddress(AdminBcs.parse(o.content).pool) === want) return true;
+      cursor = r.hasNextPage ? r.cursor : null;
+    } while (cursor);
+    return false;
+  }
+  return { state, runPayment, runPayments, isAdmin };
 }

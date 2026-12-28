@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createApp } from "../server/core.mjs";
 import { finishBody } from "./fly.mjs";
+import { flyByHand } from "./hands.mjs";
 import { memoryStore } from "../server/store.mjs";
 import { testWallet } from "./wallet.mjs";
 import { splitPrize, formatUnits, SPLIT, LOFI_COIN } from "../server/prize.mjs";
@@ -170,9 +171,10 @@ test("prize: the week's top 10 Prize players share the sponsor part plus every r
   // (the stand-in chain lists no players, so the run doesn't qualify: winners must have paid on-chain)
   assert.equal((await fixed.call("GET", "/api/prize")).body.plan.winners.length, 0);
 
-  // the payout view opens once the week is over, with the same winners, read fresh from the chain
+  // the payout view shows the week while it runs (not payable), then once it's over, with the same winners, read fresh from the chain
   const w = r.week;
-  assert.equal((await call("GET", "/api/prize/week?w=" + w)).status, 400);
+  assert.equal((await call("GET", "/api/prize/week?w=" + w)).body.final, false);
+  assert.equal((await call("GET", "/api/prize/week?w=" + (w + 1))).status, 400);
   advance(Quests.nextWeekAt(now()) - now() + 1000);
   const done = (await call("GET", "/api/prize/week?w=" + w)).body;
   assert.equal(done.plan.week, w);
@@ -315,4 +317,94 @@ test("Cup: a transaction that buys several runs starts one run per payment, each
   // and another pilot can't use any of them
   const q = await s.join("cup-multi-2", "CupMultiB");
   assert.equal((await s.call("POST", "/api/run/start", { mode: "prize", payment: d }, q.token)).status, 409);
+});
+
+// ---- Cup bot check and review ----
+const tokenOf = (runId) => JSON.parse(Buffer.from(runId.split(".")[0], "base64url").toString());
+const reviewText = (w, run, decision, at, pool = ENV.PRIZE_POOL) =>
+  ["Space Surf Cup review", "Pool: " + pool, "Week: " + w, "Run: " + run, "Decision: " + decision, "Time: " + at].join("\n");
+// A Cup world with a review admin; `cup(p, meters, hands)` pays for and flies a Cup run: on the game's keyboard (a person)
+// when `hands` is set, else with the test autopilot (which writes its path directly, so the bot check flags it)
+async function cupWorld() {
+  const players = [], admin = testWallet("cup-admin");
+  const s = setup({ chain: () => ({ players }) });
+  s.prize.isAdmin = async (a) => a === admin.address;
+  let n = 900;
+  const cup = async (p, meters, hands) => {
+    const d = digest(++n); s.paid.set(d, { player: p.address });
+    if (!players.includes(p.address)) players.push(p.address);
+    const st = await s.call("POST", "/api/run/start", { mode: "prize", payment: d }, p.token);
+    assert.equal(st.status, 200, JSON.stringify(st.body));
+    const t = tokenOf(st.body.runId), body = { runId: st.body.runId, meters, durationMs: 1, nearMisses: 0, stardust: 0, bankLivesUsed: 0 };
+    if (hands) body.path = flyByHand(t.sd, { mode: hands, meters, bankLives: t.bk || 0, rules: t.rv }).path;
+    s.advance(120_000);
+    return (await s.call("POST", "/api/run/finish", body, p.token)).body;
+  };
+  const review = async (wallet, w, run, decision, { at = s.now(), message } = {}) => {
+    const m = message || reviewText(w, run, decision, at);
+    return s.call("POST", "/api/prize/review", { address: wallet.address, message: m, signature: await wallet.signPersonalMessage(m) });
+  };
+  const weekOver = async (w) => { s.advance(Quests.nextWeekAt(s.now()) - s.now() + 4 * 3_600_000); return (await s.call("GET", "/api/prize/week?w=" + w)).body; };
+  return { s, admin, cup, review, weekOver };
+}
+
+test("Cup (bot check): a flagged winning run holds the week's payout until the Cup admin disqualifies it", async () => {
+  const { s, admin, cup, review, weekOver } = await cupWorld();
+  const bot = await s.join("cup-bot", "Botty"), ann = await s.join("cup-ann", "Ann"), ben = await s.join("cup-ben", "Ben");
+  const b = await cup(bot, 900), a = await cup(ann, 300, "keys"), c = await cup(ben, 250, "mouse");
+  assert.equal(b.status, "validated"); assert.equal(b.inReview, true);   // the referee accepts it: legal moves, but bot-like
+  assert.equal(a.status, "validated"); assert.equal(a.inReview, undefined, "a run on the game's keyboard isn't flagged");
+  assert.equal(c.inReview, undefined, "nor one on its mouse");
+  const w = b.week;
+  // players see it's in review on the Cup board
+  const board = (await s.call("GET", "/api/ranks?mode=prize&week=" + w)).body.entries;
+  assert.equal(board.find((e) => e.username === "Botty").inReview, true);
+  assert.ok(board.filter((e) => e.username !== "Botty").every((e) => !e.inReview));
+  // the week is final, but its payout waits for the review
+  const week = await weekOver(w);
+  assert.equal(week.final, true); assert.equal(week.plan.ready, false); assert.equal(week.plan.review.pending, 1);
+  const top = week.plan.winners[0];
+  assert.equal(top.name, "Botty"); assert.equal(top.review, "pending"); assert.ok(top.flags.some((f) => f.code === "full-speed"));
+  assert.equal(week.flagged.length, 1);
+  // the reviewer can see how it moved
+  const tr = (await s.call("GET", "/api/prize/trace?run=" + top.run)).body;
+  assert.ok(tr.check.flags.length && tr.trace.x.length > 100, JSON.stringify(tr).slice(0, 200));
+  assert.equal((await s.call("GET", "/api/prize/trace?run=" + week.plan.winners[1].run)).status, 404);   // unflagged runs aren't kept
+  // only the wallet holding the Cup's admin key decides, with a fresh signature of that exact decision
+  assert.equal((await review(testWallet("cup-ann"), w, top.run, "disqualify")).status, 403);
+  assert.equal((await review(admin, w, top.run, "disqualify", { at: s.now() - 11 * 60_000 })).status, 400);
+  const forged = reviewText(w, top.run, "disqualify", s.now());
+  assert.equal((await s.call("POST", "/api/prize/review", { address: admin.address, message: forged, signature: await admin.signPersonalMessage(forged + " ") })).status, 401);
+  assert.equal((await review(admin, w, top.run, "disqualify", { message: reviewText(w, top.run, "disqualify", s.now(), "0x" + "ee".repeat(32)) })).status, 400);
+  const dq = await review(admin, w, top.run, "disqualify");
+  assert.equal(dq.status, 200, JSON.stringify(dq.body));
+  // gone from the board; the people move up and the week can be paid
+  const after = (await s.call("GET", "/api/prize/week?w=" + w)).body;
+  assert.equal(after.plan.ready, true); assert.equal(after.plan.review.pending, 0);
+  assert.deepEqual(after.plan.winners.map((e) => e.name).sort(), ["Ann", "Ben"]);
+  assert.equal(after.disqualified[0].address, bot.address);
+  assert.ok(!(await s.call("GET", "/api/ranks?mode=prize&week=" + w)).body.entries.some((e) => e.username === "Botty"));
+  assert.equal((await review(admin, w, top.run, "disqualify")).body.already, true);
+});
+
+test("Cup (bot check): a disqualified pilot's later runs that week stay off the board; a cleared run is paid as normal", async () => {
+  const { s, admin, cup, review, weekOver } = await cupWorld();
+  const bot = await s.join("cup-bot2", "Botty"), pro = await s.join("cup-pro", "Pro"), ann = await s.join("cup-ann2", "Ann");
+  const b = await cup(bot, 600), p = await cup(pro, 700), a = await cup(ann, 200, "keys");
+  assert.equal(b.inReview, true); assert.equal(p.inReview, true); assert.equal(a.inReview, undefined);
+  const w = b.week;
+  const run = (name) => s.call("GET", "/api/prize/week?w=" + w).then((r) => r.body.plan.winners.find((e) => e.name === name).run);
+  // reviewed during the week: one is cleared (say, a very good player), the other disqualified
+  const cupDecide = async (name, decision) => (await review(admin, w, await run(name), decision)).status;
+  assert.equal(await cupDecide("Pro", "clear"), 200);
+  assert.equal(await cupDecide("Botty", "disqualify"), 200);
+  const again = await cup(bot, 800);
+  assert.equal(again.status, "validated"); assert.equal(again.rank, null); assert.match(again.note, /disqualified/);
+  const week = await weekOver(w);
+  assert.equal(week.plan.ready, true);
+  assert.deepEqual(week.plan.winners.map((e) => [e.name, e.review || null]), [["Pro", "clear"], ["Ann", null]]);
+  assert.ok(!(await s.call("GET", "/api/ranks?mode=prize&week=" + w)).body.entries.some((e) => e.inReview));
+  // once paid, decisions are closed
+  s.prize.state = async (wk) => ({ sponsor: String(SPONSOR), runFee: String(50n * E9), totalDeposited: "0", totalPaid: "0", paid: true, fees: "0", runs: "0", players: [], week: wk });
+  assert.equal((await review(admin, w, week.plan.winners[1].run, "disqualify")).status, 409);
 });

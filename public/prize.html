@@ -38,6 +38,14 @@
   .week h3 { margin: 0 0 4px; font: 15px 'Bungee', Impact, sans-serif; display: flex; justify-content: space-between; gap: 8px; }
   .tag { font: 10px 'Bungee', Impact, sans-serif; padding: 2px 8px; border-radius: 8px; background: var(--line); color: var(--ink); }
   .tag.paid { background: var(--good); color: #062014; } .tag.due { background: var(--gold); color: #1a1205; }
+  .tag.review { background: var(--bad); color: #210a04; } .tag.ok { background: var(--good); color: #062014; }
+  .flag { color: var(--bad); font-size: 12px; white-space: nowrap; } .cleared { color: var(--good); font-size: 12px; white-space: nowrap; }
+  .review { border: 1px dashed var(--bad); border-radius: 12px; padding: 10px 12px; margin: 10px 0; }
+  .review h4 { margin: 0 0 4px; font: 13px 'Bungee', Impact, sans-serif; letter-spacing: 1px; color: var(--bad); }
+  .rv { border-top: 1px solid var(--line); padding: 8px 0; } .rv:first-of-type { border-top: 0; }
+  .rv ul { margin: 4px 0 6px 18px; padding: 0; font-size: 13px; }
+  .rv canvas { width: 100%; height: 130px; background: #0b1020; border: 1px solid var(--line); border-radius: 10px; display: block; margin: 6px 0; }
+  button.small { padding: 6px 12px; font-size: 13px; } button.danger { background: var(--bad); }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -87,6 +95,7 @@
       <p class="muted">Your wallet holds this pool's admin key.</p>
       <h3 style="font:14px Bungee,Impact,sans-serif;margin:14px 0 0">Weekly payouts</h3>
       <p class="muted">A week can be paid once it has ended, and only once. Winners are the top 10 of that week's Cup board. The payout is the sponsor part you choose plus every run fee paid that week, split 30 · 20 · 12 · 8 · 6 · 6 · 5 · 5 · 4 · 4%. The contract checks that every winner entered a Cup run that week.</p>
+      <p class="muted"><b>Bot check.</b> Every Cup run is replayed by the referee, then checked for how it moves: the game's keyboard, mouse and touch controls speed up and slow down gradually, while a program writing the path usually jumps to full speed and stops dead. A flagged run still counts, but a week with a flagged run in its top 10 can't be paid until you <b>clear</b> it (a person) or <b>disqualify</b> it (the pilot leaves that week's board and the next pilots move up). Your wallet signs each decision; it costs nothing. The check catches simple bots, not all: when in doubt, look at the chart.</p>
       <div id="weeks"></div>
       <h3 style="font:14px Bungee,Impact,sans-serif;margin:18px 0 0">Cup entry fee (per run)</h3>
       <p class="muted">What one Cup run costs. 0 closes the Cup. Run fees can only ever go to that week's winners: they can't be withdrawn.</p>
@@ -107,6 +116,12 @@
   const W = window.SkimWallet;
   const api = async (path) => {
     const r = await fetch("/api" + path);
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || "The server didn't answer (" + r.status + ")");
+    return d;
+  };
+  const post = async (path, body) => {
+    const r = await fetch("/api" + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     const d = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(d.error || "The server didn't answer (" + r.status + ")");
     return d;
@@ -161,7 +176,7 @@
     const box = $("weeks");
     box.innerHTML = '<p class="muted">Loading the last weeks…</p>';
     const weeks = [];
-    for (let w = info.week - 1; w >= Math.max(0, info.week - 6); w--) weeks.push(api("/prize/week?w=" + w).catch((e) => ({ error: e.message, plan: { week: w } })));
+    for (let w = info.week; w >= Math.max(0, info.week - 6); w--) weeks.push(api("/prize/week?w=" + w).catch((e) => ({ error: e.message, plan: { week: w } })));
     const list = await Promise.all(weeks);
     box.innerHTML = "";
     list.forEach((d) => box.appendChild(weekCard(d)));
@@ -173,18 +188,27 @@
     const p = d.plan, sym = esc(conf.symbol || "LOFI");
     if (d.error) { el.innerHTML = "<h3>Week " + p.week + "</h3><div class='status bad'>" + esc(d.error) + "</div>"; return el; }
     const when = new Date(d.startsAt).toISOString().slice(0, 10) + " → " + new Date(d.endsAt - 1).toISOString().slice(0, 10);
-    const nothing = !p.winners.length;
+    const nothing = !p.winners.length, running = p.week === d.currentWeek, pending = (p.review && p.review.pending) || 0;
     el.innerHTML = "<h3><span>Week " + p.week + ' <span class="muted" style="font:600 12px Chakra Petch">' + when + "</span></span>" +
-      '<span class="tag ' + (p.paid ? "paid" : nothing ? "" : "due") + '">' + (p.paid ? "PAID" : nothing ? "NO CUP RUNS" : d.final === false ? "FINISHING" : "TO PAY") + "</span></h3>";
+      '<span class="tag ' + (p.paid ? "paid" : nothing ? "" : pending ? "review" : "due") + '">' + (p.paid ? "PAID" : nothing ? "NO CUP RUNS" : running ? "THIS WEEK" :
+        d.final === false ? "FINISHING" : pending ? "TO REVIEW" : "TO PAY") + "</span></h3>";
     if (p.paid || nothing) return el;
+    // Bot-flagged runs on this week's board, for the admin to clear or disqualify
+    if (d.flagged && d.flagged.length) el.appendChild(reviewBox(d));
+    if (d.disqualified && d.disqualified.length) el.insertAdjacentHTML("beforeend", "<p class='muted'>Disqualified after review: " +
+      d.disqualified.map((x) => esc(x.name) + " (" + Number(x.points).toLocaleString("en-US") + " points)").join(", ") + ". Their run fees stay in this week's prize.</p>");
     // Cup runs started just before the week ended can still land for a while: pay only once the board is final
-    if (d.final === false) { el.insertAdjacentHTML("beforeend", "<p class='muted'>Late Cup runs can still land until " + esc(new Date(d.finalAt).toISOString().slice(0, 16).replace("T", " ")) + " UTC. Pay after that.</p>"); return el; }
+    if (d.final === false) {
+      el.insertAdjacentHTML("beforeend", "<p class='muted'>" + (running ? "This week is still running. " : "Late Cup runs can still land. ") + "It can be paid from " +
+        esc(new Date(d.finalAt).toISOString().slice(0, 16).replace("T", " ")) + " UTC.</p>");
+      return el;
+    }
     const fees = BigInt(p.feesAmount);
     const tbl = document.createElement("div");
     const draw = (part) => {
       const shares = split(part + fees, p.winners.length);
       tbl.innerHTML = "<table><thead><tr><th>#</th><th>Pilot</th><th>Address</th><th class='n'>Points</th><th class='n'>Prize</th></tr></thead><tbody>" +
-        p.winners.map((e, i) => "<tr><td>" + e.rank + "</td><td>" + esc(e.name) + "</td><td><code>" + esc(e.address.slice(0, 8) + "…" + e.address.slice(-6)) + "</code></td><td class='n'>" +
+        p.winners.map((e, i) => "<tr><td>" + e.rank + "</td><td>" + esc(e.name) + (e.review === "pending" ? " <span class='flag'>⚑ to review</span>" : e.review === "clear" ? " <span class='cleared'>✓ cleared</span>" : "") + "</td><td><code>" + esc(e.address.slice(0, 8) + "…" + e.address.slice(-6)) + "</code></td><td class='n'>" +
           e.points.toLocaleString("en-US") + (e.run ? " <a href='/api/run/onchain?run=" + esc(e.run) + "' target='_blank' rel='noopener' title='The run on Sui and its replay file on Walrus: check it before paying'>run</a>" : "") + "</td><td class='n'>" + units(shares[i]) + " " + sym + "</td></tr>").join("") + "</tbody></table>";
     };
     draw(BigInt(p.sponsorAmount));
@@ -196,6 +220,7 @@
     el.appendChild(row);
     const st = document.createElement("div"); st.className = "status"; el.appendChild(st);
     const input = row.querySelector("input"), btn = row.querySelector("button");
+    if (!p.ready) { btn.disabled = true; say(st, pending + " winning run" + (pending > 1 ? "s wait" : " waits") + " for your review (bot check, above). Pay once " + (pending > 1 ? "they're" : "it's") + " cleared or disqualified.", "bad"); }
     input.oninput = () => { try { draw(raw(input.value)); say(st, ""); } catch (e) { say(st, e.message, "bad"); } };
     btn.onclick = () => {
       let amount;
@@ -205,6 +230,61 @@
       busy(btn, st, () => W.prizePayWeek(conf, me, cap, p.week, p.winners.map((e) => e.address), amount), "Week " + p.week + " paid.");
     };
     return el;
+  }
+
+  // The bot-flagged runs of a week: what the check found, the rocket's motion, and the admin's decision
+  function reviewBox(d) {
+    const box = document.createElement("div");
+    box.className = "review";
+    const todo = d.flagged.filter((e) => e.review === "pending").length;
+    box.innerHTML = "<h4>Bot check · " + (todo ? todo + " to review" : "all reviewed") + "</h4>";
+    d.flagged.forEach((e) => {
+      const rv = document.createElement("div");
+      rv.className = "rv";
+      rv.innerHTML = "<div><b>" + esc(e.name) + "</b> <code>" + esc(e.address.slice(0, 8) + "…" + e.address.slice(-6)) + "</code> · " + e.points.toLocaleString("en-US") + " points · " +
+        (e.review === "pending" ? "<span class='flag'>waiting for review</span>" : "<span class='cleared'>cleared</span>") + "</div>" +
+        "<ul>" + e.flags.map((f) => "<li>" + esc(f.text) + "</li>").join("") + "</ul>" +
+        "<canvas hidden></canvas><div class='muted chartNote' hidden></div><div class='row' style='margin:6px 0 0'><button class='ghost small'>Show how it moved</button>" +
+        (e.review === "pending" ? "<button class='small'>Clear (a person)</button><button class='small danger'>Disqualify</button>" : "") + "</div><div class='status'></div>";
+      const [show, clear, dq] = rv.querySelectorAll("button"), st = rv.querySelector(".status");
+      show.onclick = async () => {
+        show.disabled = true;
+        try { drawTrace(rv.querySelector("canvas"), rv.querySelector(".chartNote"), await api("/prize/trace?run=" + encodeURIComponent(e.run))); show.hidden = true; }
+        catch (err) { say(st, err.message, "bad"); show.disabled = false; }
+      };
+      const decide = async (decision) => {
+        if (decision === "disqualify" && !confirm("Disqualify " + e.name + " from week " + d.plan.week + "'s Cup? They leave that week's board, their later runs that week don't count, and this can't be undone.")) return;
+        clear.disabled = dq.disabled = true; say(st, "Sign the decision in your wallet (free, nothing is sent to the chain)…");
+        try {
+          const message = ["Space Surf Cup review", "Pool: " + conf.pool, "Week: " + d.plan.week, "Run: " + e.run, "Decision: " + decision, "Time: " + Date.now()].join("\n");
+          const signature = await W.signMessage(me, message, "mainnet");
+          await post("/prize/review", { address: me, message, signature });
+          say(st, decision === "clear" ? "Cleared." : "Disqualified.", "good"); setTimeout(loadAdmin, 1200);
+        } catch (err) { say(st, err.message, "bad"); clear.disabled = dq.disabled = false; }
+      };
+      if (clear) { clear.onclick = () => decide("clear"); dq.onclick = () => decide("disqualify"); }
+      box.appendChild(rv);
+    });
+    return box;
+  }
+  // Left-right (orange) and up-down (violet) position over the run: a person's lines curve, a program's jump and hold flat
+  function drawTrace(cv, note, d) {
+    cv.hidden = false; note.hidden = false;
+    const t = d.trace, dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+    cv.width = w * dpr; cv.height = h * dpr;
+    const g = cv.getContext("2d"); g.scale(dpr, dpr);
+    // the first 30 seconds, so single steps stay visible (the whole run is the same story)
+    const n = Math.min(t.x.length, Math.round(30 / (t.dt * t.every)));
+    const X = (i) => 6 + (i / Math.max(1, n - 1)) * (w - 12);
+    g.strokeStyle = "#26324a"; g.lineWidth = 1; g.beginPath(); g.moveTo(0, h / 2); g.lineTo(w, h / 2); g.stroke();
+    [[t.x, t.boundX, "#ffb84d"], [t.y, t.boundY, "#c9a7ff"]].forEach(([v, b, c]) => {
+      g.strokeStyle = c; g.lineWidth = 1.5; g.beginPath();
+      for (let i = 0; i < n; i++) { const y = h / 2 - (v[i] / b) * (h / 2 - 8); i ? g.lineTo(X(i), y) : g.moveTo(X(i), y); }
+      g.stroke();
+    });
+    const s = d.check.stats;
+    note.textContent = "First " + Math.round(n * t.dt * t.every) + " s of " + Math.round(d.durationMs / 1000) + " s. Orange: left-right, violet: up-down. " +
+      Math.round(s.fullShare * 100) + "% of moves at top speed · " + s.deadStops + " dead stops (" + s.deadPerMin + "/min). People curve in and out of moves; a program jumps and holds flat.";
   }
 
   $("connect").onclick = async () => {
