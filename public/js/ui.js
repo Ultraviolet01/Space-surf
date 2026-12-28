@@ -500,10 +500,12 @@
   // ---------- A Mystic Yeti's edge: its lifetime rank, its trait perks (Cruise only) and the trait of the week ----------
   const distTxt = m => (m >= 1000 ? (m / 1000).toFixed(m >= 100000 ? 0 : 1) + " km" : (m || 0) + " m");
   const yetiOf = id => fleet().find(y => y.pilot === id) || null;
+  const lifePoints = life => (Number.isFinite(life.points) ? life.points : Perks.rankPoints(life));
   const rankChip = life => {
-    const r = Perks.rankOf(life.meters), R = Perks.RANKS[r];
-    return '<span class="ye-rank r' + r + '" title="Lifetime rank, kept with the Yeti NFT on Sui: it goes to the new holder if the Yeti is sold">' +
-      esc(R.name.toUpperCase()) + " <small>" + esc(distTxt(life.meters)) + " flown</small></span>";
+    const pts = lifePoints(life), r = Perks.rankOf(pts), R = Perks.RANKS[r];
+    const how = Perks.POINTS.map(p => p.text).join(", ");
+    return '<span class="ye-rank r' + Math.floor(r / 5) + '" title="Lifetime rank ' + (r + 1) + ' of 35, kept with the Yeti NFT on Sui: it goes to the new holder if the Yeti is sold. Rank points: ' + esc(how) + '">' +
+      esc(R.name.toUpperCase()) + " <small>" + pts.toLocaleString() + " pts</small></span>";
   };
   const twList = () => (S.tw ? (S.tw.traits || [S.tw]).map(t => ({ type: t.type, value: t.value })) : []);
   function edgeHtml(id) {
@@ -1060,12 +1062,12 @@
     const el = $("goYeti");
     if (!life) { el.className = "go-yeti empty"; el.innerHTML = ""; return; }
     const y = yetiOf(S.pilot);
-    if (y) y.life = { meters: life.meters, runs: life.runs, best: life.best, rank: life.rank, onChain: life.onChain };
+    if (y) y.life = life;
     const R = Perks.RANKS, cur = R[life.rank], nx = life.next;
-    const pct = nx ? Math.max(2, Math.min(100, Math.round(((life.meters - cur.at) / (nx.at - cur.at)) * 100))) : 100;
+    const pct = nx ? Math.max(2, Math.min(100, Math.round(((life.points - cur.at) / (nx.at - cur.at)) * 100))) : 100;
     el.className = "go-yeti" + (life.rankUp ? " up" : "");
     el.innerHTML = (life.rankUp ? "<b style='color:#ffc93c'>RANK UP!</b> " : "") + rankChip(life) +
-      "<span>" + life.runs + " run" + (life.runs === 1 ? "" : "s") + (nx ? " · " + esc(distTxt(nx.at - life.meters)) + " to " + esc(nx.name) : " · top rank") + "</span>" +
+      "<span>" + life.runs + " run" + (life.runs === 1 ? "" : "s") + " · " + esc(distTxt(life.meters)) + (nx ? " · " + (nx.at - life.points).toLocaleString() + " pts to " + esc(nx.name) : " · top rank") + "</span>" +
       '<div class="bar"><span style="width:' + pct + '%"></span></div>' +
       "<span>" + (life.onChain ? "Kept with the Yeti NFT on Sui mainnet" : "Goes with the Yeti if it's sold") + "</span>";
   }

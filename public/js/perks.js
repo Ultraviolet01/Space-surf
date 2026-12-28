@@ -91,16 +91,35 @@
   const label = (tw) => (tw ? (tw.type === "Mystic Yeti" ? "One-of-one Yetis" : tw.value + (tw.type === "Fur" ? " Fur" : "")) : "");
 
   // ---------- Lifetime Yeti ranks (kept on Sui mainnet, tied to the NFT) ----------
-  // By the metres the Yeti has flown in ranked runs, whoever held it. Must match move-rank/sources/yeti_rank.move.
-  const RANKS = [
-    { name: "Cadet", at: 0 }, { name: "Pilot", at: 5000 }, { name: "Ace", at: 25000 }, { name: "Captain", at: 100000 },
-    { name: "Commander", at: 250000 }, { name: "Legend", at: 500000 },
+  // 35 ranks: 7 titles, each with levels I to V. A rank comes from rank points, earned by everything a Yeti does in
+  // ranked runs (whoever held it), not just how far it flew. Must match move-rank/sources/yeti_rank.move.
+  const TITLES = ["Cadet", "Pilot", "Ace", "Captain", "Commander", "Admiral", "Legend"];
+  const ROMAN = ["I", "II", "III", "IV", "V"];
+  const RANK_AT = [0, 150, 190, 250, 310, 400, 520, 660, 840, 1100, 1400, 1750, 2250, 2900, 3700, 4750, 6100, 7800, 9950,
+    13000, 16500, 21000, 27000, 34500, 44000, 56000, 72000, 92000, 120000, 150000, 195000, 245000, 315000, 405000, 520000];
+  const RANKS = RANK_AT.map((at, i) => ({ name: TITLES[Math.floor(i / 5)] + " " + ROMAN[i % 5], title: TITLES[Math.floor(i / 5)], level: (i % 5) + 1, at }));
+  // What earns rank points (all whole numbers, worked out the same way on-chain)
+  const POINTS = [
+    { key: "meters", text: "1 per 10 m flown", f: (s) => Math.floor(s.meters / 10) },
+    { key: "nearMisses", text: "5 per near miss", f: (s) => s.nearMisses * 5 },
+    { key: "stardust", text: "1 per 5 Stardust", f: (s) => Math.floor(s.stardust / 5) },
+    { key: "horns", text: "20 per Golden Horn", f: (s) => s.horns * 20 },
+    { key: "cards", text: "10 per boost card picked", f: (s) => s.cards * 10 },
+    { key: "longRuns", text: "20 per run of 500 m or more", f: (s) => s.longRuns * 20 },
+    { key: "days", text: "50 per day flown", f: (s) => s.days * 50 },
+    { key: "best", text: "1 per 10 m of the best run", f: (s) => Math.floor(s.best / 10) },
   ];
-  function rankOf(meters) {
+  const LONG_RUN_M = 500;
+  function rankPoints(stats) {
+    const s = stats || {}, n = (k) => Math.max(0, Math.floor(Number(s[k]) || 0));
+    const v = { meters: n("meters"), nearMisses: n("nearMisses"), stardust: n("stardust"), horns: n("horns"), cards: n("cards"), longRuns: n("longRuns"), days: n("days"), best: n("best") };
+    return POINTS.reduce((t, p) => t + p.f(v), 0);
+  }
+  function rankOf(points) {
     let r = 0;
-    for (let i = 0; i < RANKS.length; i++) if ((meters || 0) >= RANKS[i].at) r = i;
+    for (let i = 0; i < RANK_AT.length; i++) if ((points || 0) >= RANK_AT[i]) r = i;
     return r;
   }
 
-  return { PERKS, FUR, HEAD, perksOf, isPerk, traitOfWeek, traitsOfWeek, weeklyMatch, hasTrait, label, RANKS, rankOf, WEEKLY, PER_WEEK };
+  return { PERKS, FUR, HEAD, perksOf, isPerk, traitOfWeek, traitsOfWeek, weeklyMatch, hasTrait, label, RANKS, RANK_AT, TITLES, POINTS, LONG_RUN_M, rankPoints, rankOf, WEEKLY, PER_WEEK };
 });

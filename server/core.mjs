@@ -5,7 +5,7 @@ import { verifySuiSignIn, normalizeAddress, suiClient } from "./sui.mjs";
 import { readChainBoard } from "./board.mjs";
 import { refereeFromSeed, signTicket } from "./ticket.mjs";
 import { signRecord, suiRecorder } from "./runlog.mjs";
-import { rankChain } from "./rank.mjs";
+import { rankChain, STATS } from "./rank.mjs";
 import { walrus as makeWalrus, DEFAULT_AGGREGATOR, DEFAULT_PUBLISHER } from "./walrus.mjs";
 import Traits from "../public/js/traits.js";
 import Sim from "../public/js/sim.js";
@@ -366,7 +366,7 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
     rp.seed = r.sd;
     const onchain = await keepRun(fullRecord(runHex, { player: id, mode: r.m === "prize" ? "prize" : "free", week: r.m === "prize" ? r.w : Quests.weekNumber(now()),
       name, ship: r.p, yo: r.yo, points, rp, path, bk: r.bk }));
-    const yetiLife = r.yo ? await bumpYeti(r.yo, meters).catch((e) => { console.error("yeti rank", e.message); return null; }) : null;
+    const yetiLife = r.yo ? await bumpYeti(r.yo, rp).catch((e) => { console.error("yeti rank", e.message); return null; }) : null;
     if (r.m === "prize") return { ...(await finishPrizeRun(id, r, runKey, run, points)), onchain, yetiLife };
     let earned = null;
     const qrec = await mutate(store, questKey(id), (v) => {
@@ -542,22 +542,31 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
   // ---- lifetime Yeti ranks ----
   // Every ranked run adds to its Yeti's totals (kept under the NFT's object id). A rank-up goes to Sui mainnet at once;
   // other changes wait for the daily cron, all Yetis in one transaction. Returns what the game-over card shows.
-  async function bumpYeti(objectId, meters) {
+  const yetiStats = (y) => Object.fromEntries(STATS.map((k) => [k, (y && y[k]) || 0]));
+  const lifeView = (y) => {
+    const st = yetiStats(y), points = Perks.rankPoints(st), r = Perks.rankOf(points), nx = Perks.RANKS[r + 1];
+    return { ...st, points, rank: r, rankName: Perks.RANKS[r].name, next: nx ? { name: nx.name, at: nx.at } : null, at: Perks.RANKS[r].at };
+  };
+  async function bumpYeti(objectId, rp) {
     const key = "yeti/" + objectId;
     if (RANK_ON && !(await store.read(key)).value) {
       // First run seen here for this Yeti: start from its on-chain record, if it has one (say the store was reset)
       const chainRec = await getRank().then((c) => c && c.read(objectId)).catch(() => null);
-      if (chainRec) await store.create(key, { meters: chainRec.meters, runs: chainRec.runs, best: chainRec.best, chain: chainRec });
+      if (chainRec) await store.create(key, { ...yetiStats(chainRec), lastDay: -1, chain: { rank: chainRec.rank, points: chainRec.points } });
     }
     const before = (await store.read(key)).value || {};
-    const v = await mutate(store, key, (y) => ({ ...y, meters: (y.meters || 0) + meters, runs: (y.runs || 0) + 1, best: Math.max(y.best || 0, meters) }), {});
-    const was = Perks.rankOf(before.meters || 0), now_ = Perks.rankOf(v.meters);
+    const day = Quests.dayNumber(now());
+    const v = await mutate(store, key, (y) => ({ ...y,
+      meters: (y.meters || 0) + rp.meters, runs: (y.runs || 0) + 1, longRuns: (y.longRuns || 0) + (rp.meters >= Perks.LONG_RUN_M ? 1 : 0),
+      best: Math.max(y.best || 0, rp.meters), nearMisses: (y.nearMisses || 0) + (rp.nearMisses || 0), stardust: (y.stardust || 0) + (rp.stardust || 0),
+      horns: (y.horns || 0) + (rp.horns || 0), cards: (y.cards || 0) + ((rp.boosts && rp.boosts.length) || 0),
+      days: (y.days || 0) + (y.lastDay === day ? 0 : 1), lastDay: day }), {});
+    const was = Perks.rankOf(Perks.rankPoints(yetiStats(before))), life = lifeView(v);
     if (RANK_ON) {
       await mutate(store, "rankq", (q) => (q.includes(objectId) ? undefined : [...q, objectId].slice(-5000)), []);
-      if (now_ > ((v.chain && v.chain.rank) || 0)) defer(flushRanks());
+      if (life.rank > ((v.chain && v.chain.rank) || 0)) defer(flushRanks());
     }
-    return { meters: v.meters, runs: v.runs, best: v.best, rank: now_, rankName: Perks.RANKS[now_].name, rankUp: now_ > was,
-      next: Perks.RANKS[now_ + 1] ? { name: Perks.RANKS[now_ + 1].name, at: Perks.RANKS[now_ + 1].at } : null, onChain: RANK_ON };
+    return { ...life, rankUp: life.rank > was, onChain: RANK_ON };
   }
   async function flushRanks() {
     const rc = await getRank();
@@ -571,10 +580,10 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
       const items = [];
       for (const oid of q) {
         const y = (await store.read("yeti/" + oid)).value;
-        if (y && y.meters) items.push({ yeti: oid, meters: y.meters, runs: y.runs || 0, best: y.best || 0 });
+        if (y && y.runs) items.push({ yeti: oid, ...yetiStats(y) });
       }
       const digest = items.length ? await rc.submit(items) : null;
-      for (const it of items) await mutate(store, "yeti/" + it.yeti, (y) => ({ ...y, chain: { meters: it.meters, runs: it.runs, best: it.best, rank: Perks.rankOf(it.meters), digest } }), {});
+      for (const it of items) { const lv = lifeView(it); await mutate(store, "yeti/" + it.yeti, (y) => ({ ...y, chain: { points: lv.points, rank: lv.rank, digest } }), {}); }
       await mutate(store, "rankq", (x) => x.filter((o) => !q.includes(o)), []);
       return { ranks: items.length, digest };
     } catch (e) { console.error("yeti ranks", e.message); return { ranks: 0, error: e.message }; }
@@ -713,9 +722,8 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
     await mutate(store, pilotKey(id), (v) => (v.lofi === h.tier ? undefined : { ...v, lofi: h.tier }), { best: 0 });
     const yetis = await Promise.all(h.yetis.map(async (y) => {
       const life = y.id ? (await store.read("yeti/" + y.id)).value : null;
-      const meters = (life && life.meters) || 0;
       return { number: y.number, name: y.name, pilot: "yeti" + y.number, traits: y.traits || {}, perks: Perks.perksOf(y.traits || {}),
-        objectId: y.id || null, life: { meters, runs: (life && life.runs) || 0, best: (life && life.best) || 0, rank: Perks.rankOf(meters), onChain: !!(life && life.chain) } };
+        objectId: y.id || null, life: { ...lifeView(life), onChain: !!(life && life.chain) } };
     }));
     return { yetis, lofi: h.lofi, tier: h.tier };
   }

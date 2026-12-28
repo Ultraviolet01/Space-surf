@@ -4,7 +4,10 @@ import { bcs } from "@mysten/sui/bcs";
 
 const Table = bcs.struct("Table", { id: bcs.Address, size: bcs.u64() });
 export const RanksBcs = bcs.struct("YetiRanks", { id: bcs.Address, recorder: bcs.Address, yetis: Table, count: bcs.u64() });
-export const YetiBcs = bcs.struct("Yeti", { meters: bcs.u64(), runs: bcs.u64(), best: bcs.u64(), rank: bcs.u8() });
+// Field for field as `Yeti` in move-rank/sources/yeti_rank.move
+export const STATS = ["meters", "runs", "longRuns", "best", "nearMisses", "stardust", "horns", "cards", "days"];
+export const YetiBcs = bcs.struct("Yeti", { meters: bcs.u64(), runs: bcs.u64(), long_runs: bcs.u64(), best: bcs.u64(), near_misses: bcs.u64(),
+  stardust: bcs.u64(), horns: bcs.u64(), cards: bcs.u64(), days: bcs.u64(), points: bcs.u64(), rank: bcs.u8() });
 const FieldBcs = bcs.struct("Field", { id: bcs.Address, name: bcs.Address, value: YetiBcs });
 
 export function rankChain({ client, seedHex, packageId, ranksId }) {
@@ -27,23 +30,23 @@ export function rankChain({ client, seedHex, packageId, ranksId }) {
       try {
         const { object } = await client.getObject({ objectId: fieldId, include: { content: true } });
         const v = FieldBcs.parse(object.content).value;
-        return { meters: +v.meters, runs: +v.runs, best: +v.best, rank: v.rank };
+        return { meters: +v.meters, runs: +v.runs, longRuns: +v.long_runs, best: +v.best, nearMisses: +v.near_misses, stardust: +v.stardust,
+          horns: +v.horns, cards: +v.cards, days: +v.days, points: +v.points, rank: v.rank };
       } catch (e) {
         if (/not.?found|does not exist|deleted/i.test(e.message)) return null;
         throw e;
       }
     },
-    // items: [{ yeti: object id, meters, runs, best }] in one transaction, paid by the referee. Returns the digest.
+    // items: [{ yeti: object id, ...STATS }] in one transaction (one record call each), paid by the referee. Returns the digest.
     async submit(items) {
       const { Transaction } = await import("@mysten/sui/transactions");
       const kp = await keypair();
       const tx = new Transaction();
       tx.setSender(kp.toSuiAddress());
-      tx.moveCall({
-        target: packageId + "::yeti_rank::record_many",
-        arguments: [tx.object(ranksId), tx.pure.vector("id", items.map((i) => i.yeti)), tx.pure.vector("u64", items.map((i) => i.meters)),
-          tx.pure.vector("u64", items.map((i) => i.runs)), tx.pure.vector("u64", items.map((i) => i.best))],
-      });
+      for (const it of items) {
+        tx.moveCall({ target: packageId + "::yeti_rank::record",
+          arguments: [tx.object(ranksId), tx.pure.id(it.yeti), ...STATS.map((k) => tx.pure.u64(Math.max(0, Math.floor(it[k] || 0))))] });
+      }
       const r = await client.signAndExecuteTransaction({ transaction: tx, signer: kp, include: { effects: true } });
       const t = r.Transaction || r.transaction || r.FailedTransaction || r;
       const st = t.effects && t.effects.status;

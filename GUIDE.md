@@ -31,7 +31,7 @@ flowchart TB
     Check --> Saved["⛓️ Saved on Sui<br/>replay file on Walrus"]
     Saved --> Cruise["🏁 Cruise: weekly leaderboard,<br/>quests, streaks, badges"]
     Saved --> Cup["🏆 Cup: top 10 share<br/>the weekly LOFI prize"]
-    Saved --> Rank["🎖️ Your Yeti's lifetime rank grows<br/>Cadet to Legend, kept with the NFT"]
+    Saved --> Rank["🎖️ Your Yeti climbs 35 ranks<br/>Cadet I to Legend V, kept with the NFT"]
 ```
 
 ---
@@ -74,9 +74,10 @@ The game is made for **Mystic Yeti** owners (an NFT collection): your own Yeti r
   Ice Yeti starts every run with a shield, and a Yeti with headphones earns boost cards a bit faster.
   The Cup has no perks, so the prize race is fair for every Yeti.
 - **Traits of the week.** Every Monday 5 traits are picked automatically. Yetis that have any of them earn **double boost XP** all week. The full schedule for December 2026 to June 2027 is in the [README](README.md#season-schedule-december-2026-to-june-2027).
-- **A rank for life.** Every run adds to your Yeti's distance flown, and it climbs from **Cadet** to **Pilot**, **Ace**,
-  **Captain**, **Commander** and **Legend**. The rank is saved on Sui under the Yeti itself, so if you sell your Yeti,
-  its rank goes with it. A high-rank Yeti is worth more.
+- **A rank for life: 35 ranks.** Your Yeti earns rank points for everything it does: distance, close calls, Stardust,
+  Golden Horns, boost cards, long runs, and every day you fly. It climbs through **Cadet, Pilot, Ace, Captain, Commander,
+  Admiral and Legend**, each with five levels (I to V). The rank is saved on Sui under the Yeti itself, so if you sell
+  your Yeti, its rank goes with it. A high-rank Yeti is worth more.
 
 ---
 

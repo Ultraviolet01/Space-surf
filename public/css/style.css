@@ -1319,7 +1319,8 @@ body.picking #zoneBanner, body.picking #pickupPop, body.picking #nearMiss, body.
 .ye-rank.r2 { background: linear-gradient(135deg, #b9ffb0, #4cd97b); }
 .ye-rank.r3 { background: linear-gradient(135deg, #ffe08a, #ffb347); }
 .ye-rank.r4 { background: linear-gradient(135deg, #ffb3e6, #c86bff); color: #fff; }
-.ye-rank.r5 { background: linear-gradient(135deg, #fff2a8, #ff7a3c 55%, #ff3c8a); color: #fff; box-shadow: 0 0 18px rgba(255, 120, 80, .55); }
+.ye-rank.r5 { background: linear-gradient(135deg, #ff9a9a, #e0405a); color: #fff; }
+.ye-rank.r6 { background: linear-gradient(135deg, #fff2a8, #ff7a3c 55%, #ff3c8a); color: #fff; box-shadow: 0 0 18px rgba(255, 120, 80, .55); }
 .ye-perk { display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px; border-radius: 999px; font-size: 11px; font-weight: 700;
   color: #dfe8ff; background: rgba(120, 150, 255, .14); border: 1px solid rgba(150, 180, 255, .28); cursor: help; }
 .ye-perk i { font-style: normal; color: #9fd0ff; }
