@@ -400,8 +400,9 @@ flowchart TB
         RunLog[("run_log contract<br/>every ranked and demo run")]
         Arcade[("arcade contract<br/>Ranks, pilots, quests, badges")]
     end
-    subgraph Mainnet["Sui mainnet: holders and the Cup"]
+    subgraph Mainnet["Sui mainnet: holders, Yeti roles and the Cup"]
         Yetis[("Mystic Yeti NFTs<br/>LOFI balances")]
+        Roles[("yeti_rank contract<br/>35 lifetime roles per Yeti")]
         Prize[("prize contract<br/>weekly LOFI Cup pool")]
     end
     Anyone(["Anyone: scripts/verify-run.mjs<br/>downloads and replays any run"])
@@ -416,8 +417,23 @@ flowchart TB
     Wallet -- "5 submit_run<br/>signed ticket" --> Arcade
     Session -- "holds this Yeti?<br/>Cup fee paid?" --> Mainnet
     Wallet -- "buy_run in LOFI" --> Prize
+    Queue -- "Yeti stats<br/>role-ups at once, rest daily" --> Roles
     Walrus --> Anyone
 ```
+
+### Which contract is on which network, and why
+
+Checked on both networks: each contract below exists on its own network and not on the other.
+
+| Contract | Network | Why there |
+|---|---|---|
+| `arcade` (Ranks, pilot records, quests, badges) | **Sui testnet** | Every ranked run is saved by the player's own wallet. On testnet that's free, so anyone can play and save runs without paying gas. |
+| `run_log` (every ranked and demo run, with its Walrus blob id) | **Sui testnet** | One transaction per run, paid by the referee. Testnet SUI and Walrus testnet storage are free, so recording every run costs nothing. |
+| `yeti_rank` (35 lifetime roles) | **Sui mainnet** | The roles belong to the Yeti NFT, and the NFTs live on mainnet. Mainnet is permanent (testnet is reset from time to time), so a Yeti keeps its role for life and it goes with the Yeti when it's sold. |
+| `prize` (LOFI Cup pool) | **Sui mainnet** | The Cup is paid in real LOFI and pays real LOFI, which only exists on mainnet. |
+
+The game reads the Mystic Yeti NFTs and LOFI balances from mainnet too. A Sui address is the same on both networks, so
+one wallet works for everything.
 
 ### A run, step by step
 
