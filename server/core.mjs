@@ -38,7 +38,7 @@ const PILOTS = ["rocket"];
 // Mystic Yeti pilots: "yeti" + the NFT's number. Only a wallet that holds that Yeti on Sui mainnet can fly it.
 const YETI_RE = /^yeti([1-9][0-9]{0,4})$/;
 
-export function createApp({ store, secret, now = Date.now, env = process.env, walrus = null, sui = undefined, lofi = undefined, prize = undefined, fetchImpl = (...a) => fetch(...a), replay = Sim.replay, recorder = undefined,
+export function createApp({ store, secret, now = Date.now, env = process.env, walrus = null, sui = undefined, lofi = undefined, prize = undefined, fetchImpl = (...a) => fetch(...a), replay = Sim.replay, recorder = undefined, yetiRanks = undefined,
   defer = (p) => { p.catch((e) => console.error("background", e.message)); } }) {
   if (!secret) throw new Error("SESSION_SECRET is required");
   // Sui settings: the network players sign in on, and the arcade contract that keeps the on-chain Ranks
@@ -78,7 +78,7 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
   // when it's sold. The referee's address records them (it needs a little mainnet SUI). Off until RANK_PACKAGE and RANK_OBJECT are set.
   const RANK = { package: env.RANK_PACKAGE || "", object: env.RANK_OBJECT || "" };
   const RANK_ON = !!(referee && RANK.package && RANK.object && env.REFEREE_SEED);
-  let rankP = null;
+  let rankP = yetiRanks === undefined ? null : Promise.resolve(yetiRanks);
   const getRank = () => (!RANK_ON ? Promise.resolve(null) : (rankP ||= suiClient("mainnet", env.SUI_MAINNET_RPC || "").then((c) =>
     (c ? rankChain({ client: c, seedHex: env.REFEREE_SEED, packageId: RANK.package, ranksId: RANK.object }) : null))));
   async function holdingsOf(id, opts) {
@@ -117,6 +117,11 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
   // Weekly Ranks, one per mode (weeks start Monday 00:00 UTC)
   const weekKey = (mode, w) => (mode === "prize" ? "wprize/" : "wfree/") + w;
   const WEEK_GRACE = 15 * 60_000;   // a run paid just before Monday 00:00 UTC still counts for the week it was paid in
+  // A Cup start whose answer got lost can be asked for again, but only this soon after: later, the run's world (its seed)
+  // is known, so handing it out again would let a player practise the same world and enter only their best try
+  const AGAIN_MS = 30_000;
+  // A week's Cup board is final once its last run can't land any more: the grace for late payments, plus a run's lifetime
+  const cupFinalAt = (w) => ((w + 1) * 7 - 3) * DAY + WEEK_GRACE + RUN_TTL;
   const clean = (s) => (typeof s === "string" ? s.trim() : "");
 
   // ---- accounts: Sui wallet sign-in, then a pilot name ----
@@ -234,7 +239,10 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
     if (seen) {
       if (seen.id !== id) throw new HttpError(409, "That payment belongs to another pilot");
       if (seen.done) throw new HttpError(409, "That payment's run was already flown. Each Prize run is paid separately.");
-      if (seen.runId) return { runId: seen.runId, week: seen.week, digest };
+      if (seen.runId) {
+        if (now() - (seen.at || 0) > AGAIN_MS) throw new HttpError(409, "That payment's run has already started. Each Cup entry is one run.");
+        return { runId: seen.runId, week: seen.week, digest };
+      }
     }
     let pay;
     try { pay = await pz.runPayment(digest, id); }
@@ -582,16 +590,38 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
         const y = (await store.read("yeti/" + oid)).value;
         if (y && y.runs) items.push({ yeti: oid, ...yetiStats(y) });
       }
-      const digest = items.length ? await rc.submit(items) : null;
-      for (const it of items) { const lv = lifeView(it); await mutate(store, "yeti/" + it.yeti, (y) => ({ ...y, chain: { points: lv.points, rank: lv.rank, digest } }), {}); }
-      await mutate(store, "rankq", (x) => x.filter((o) => !q.includes(o)), []);
-      return { ranks: items.length, digest };
+      const done = [];   // [item, digest]
+      try { if (items.length) { const d = await rc.submit(items); items.forEach((it) => done.push([it, d])); } }
+      catch (e) {
+        // One Yeti the chain refuses (its record there is higher than ours, say after the store was reset) mustn't hold up
+        // the rest: one by one, and a refused one takes the higher of each number from the chain, then tries once more
+        console.error("yeti ranks batch", e.message);
+        for (const it of items) {
+          try { done.push([it, await rc.submit([it])]); continue; } catch (e1) { console.error("yeti rank", it.yeti, e1.message); }
+          const c = await rc.read(it.yeti).catch(() => null);
+          if (!c) continue;
+          const v = await mutate(store, "yeti/" + it.yeti, (y) => ({ ...y, ...Object.fromEntries(STATS.map((k) => [k, Math.max(y[k] || 0, c[k] || 0)])) }), {});
+          const merged = { yeti: it.yeti, ...yetiStats(v) };
+          try { done.push([merged, await rc.submit([merged])]); } catch (e2) { console.error("yeti rank", it.yeti, e2.message); }
+        }
+      }
+      for (const [it, digest] of done) { const lv = lifeView(it); await mutate(store, "yeti/" + it.yeti, (y) => ({ ...y, chain: { points: lv.points, rank: lv.rank, digest } }), {}); }
+      // Off the queue: the recorded ones, and any with nothing to record; the rest are tried again next time
+      const sent = new Set(done.map(([it]) => it.yeti)), have = new Set(items.map((it) => it.yeti));
+      await mutate(store, "rankq", (x) => x.filter((o) => !(q.includes(o) && (sent.has(o) || !have.has(o)))), []);
+      return { ranks: done.length, digest: done.length ? done[0][1] : null, failed: items.length - done.length };
     } catch (e) { console.error("yeti ranks", e.message); return { ranks: 0, error: e.message }; }
     finally { await mutate(store, "ranklock", (v) => (v.by === me ? { until: 0 } : undefined), { until: 0 }); }
   }
-  async function cronFlush(req) {
+  // The cron secret, compared in constant time
+  const cronOk = (req) => {
     const want = env.CRON_SECRET;
-    if (!want || (req.headers.get("authorization") || "") !== "Bearer " + want) throw new HttpError(401, "Not allowed");
+    if (!want) return false;
+    const got = crypto.createHash("sha256").update(req.headers.get("authorization") || "").digest();
+    return crypto.timingSafeEqual(got, crypto.createHash("sha256").update("Bearer " + want).digest());
+  };
+  async function cronFlush(req) {
+    if (!cronOk(req)) throw new HttpError(401, "Not allowed");
     const r = await flushLog();
     const ranks = await flushRanks();
     // and store any run file that is still waiting (its blob id is on Sui already)
@@ -616,7 +646,8 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
   async function finishPrizeRun(id, r, runKey, run, points) {
     await mutate(store, "pay/" + r.pay, (v) => ({ ...v, done: true, points }), { id });
     const rec = (await store.read(pilotKey(id))).value || {};
-    const board = await weekBoard("prize", r.w, { id, name: rec.name || "Pilot", pilot: r.p, points, meters: run.meters, lofi: rec.lofi || null });
+    if (now() > cupFinalAt(r.w)) return { status: "rejected", mode: "prize", reason: "Week " + r.w + "'s Cup is closed", meters: 0 };
+    const board = await weekBoard("prize", r.w, { id, name: rec.name || "Pilot", pilot: r.p, points, meters: run.meters, lofi: rec.lofi || null, run: runKey.slice(5) });
     const rank = board.findIndex((e) => e.id === id) + 1 || null;
     const mine = board[rank - 1];
     return { status: "validated", mode: "prize", meters: run.meters, points, nearMisses: run.nearMisses, rank, best: mine ? mine.points : points, week: r.w, quests: null, chain: null };
@@ -683,8 +714,7 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
     return { source: "server", entries: b.map((e, i) => ({ rank: i + 1, address: e.id, name: e.name, pilot: e.pilot, points: e.points, meters: e.meters, blobId: e.blobId || "" })) };
   }
   async function takeSnapshot(req) {
-    const want = env.CRON_SECRET;
-    if (!want || (req.headers.get("authorization") || "") !== "Bearer " + want) throw new HttpError(401, "Not allowed");
+    if (!cronOk(req)) throw new HttpError(401, "Not allowed");
     if (!store_.enabled) throw new HttpError(503, "Walrus is not configured");
     const day = Quests.dayNumber(now());
     const lock = "snapday/" + day, me = crypto.randomUUID();
@@ -780,7 +810,7 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
     const shares = top.length ? splitPrize(total, top.length) : [];
     return {
       week: w, paid: st.paid, sponsorAmount: String(part), feesAmount: String(fees), total: String(total), players: st.players.length, runs: Number(st.runs || 0),
-      winners: top.map((e, i) => ({ rank: i + 1, address: e.id, name: e.name, pilot: e.pilot, points: e.points, lofi: e.lofi || null, amount: String(shares[i]) })),
+      winners: top.map((e, i) => ({ rank: i + 1, address: e.id, name: e.name, pilot: e.pilot, points: e.points, lofi: e.lofi || null, run: e.run || null, amount: String(shares[i]) })),
     };
   }
   const prizeConf = () => ({ enabled: true, network: "mainnet", package: PRIZE.package, pool: PRIZE.pool, coin: PRIZE.coin, decimals: PRIZE.decimals, symbol: PRIZE.symbol });
@@ -814,7 +844,8 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
     if (!Number.isInteger(w) || w < 0 || w >= cur) throw new HttpError(400, "Pick a week that has ended");
     const st = await readPrize(pz, w, true);
     const board = (await store.read(weekKey("prize", w))).value || [];
-    return { ...prizeConf(), currentWeek: cur, startsAt: ((w * 7) - 3) * DAY, endsAt: ((w + 1) * 7 - 3) * DAY, sponsor: String(st.sponsor), plan: prizePlan(w, st, board) };
+    return { ...prizeConf(), currentWeek: cur, startsAt: ((w * 7) - 3) * DAY, endsAt: ((w + 1) * 7 - 3) * DAY, finalAt: cupFinalAt(w), final: now() >= cupFinalAt(w),
+      sponsor: String(st.sponsor), plan: prizePlan(w, st, board) };
   }
 
   // ---- router ----

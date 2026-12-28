@@ -615,3 +615,34 @@ test("run log: the Sui record doesn't wait for the Walrus upload (the file's blo
   assert.ok(stored.has(planned));
   assert.equal(stored.get(planned).record.runId, f.onchain.run);
 });
+
+test("Yeti roles (audit): one Yeti the chain refuses doesn't hold up the others, and a higher chain record is taken in", async () => {
+  const chainRec = new Map([["0x2", { meters: 50_000, runs: 40, longRuns: 30, best: 3000, nearMisses: 400, stardust: 900, horns: 9, cards: 60, days: 20, points: 0, rank: 0 }]]);
+  const sent = [];
+  // a stand-in for the mainnet contract: refuses any number lower than its own, like yeti_rank::record
+  const ranks = {
+    async read(id) { return chainRec.get(id) || null; },
+    async submit(items) {
+      for (const it of items) { const c = chainRec.get(it.yeti); if (c && ["meters", "runs", "nearMisses", "days"].some((k) => it[k] < c[k])) throw new Error("MoveAbort EGoesDown, 2"); }
+      for (const it of items) { chainRec.set(it.yeti, { ...it }); sent.push(it.yeti); }
+      return "D" + sent.length;
+    },
+  };
+  const held = new Map();
+  const lofi = { holdings: async (a) => held.get(a) || { yetis: [], lofi: 0, tier: null } };
+  const env = { REFEREE_SEED: "11".repeat(32), RANK_PACKAGE: "0x" + "ab".repeat(32), RANK_OBJECT: "0x" + "cd".repeat(32), CRON_SECRET: "c" };
+  const { app, call, join, advance } = setup({ lofi, yetiRanks: ranks, env });
+  const a = await join("rank-a", "RankA"), b = await join("rank-b", "RankB");
+  held.set(a.address, { yetis: [{ id: "0x1", number: 1, name: "Mystic Yeti #1" }], lofi: 0, tier: null });
+  held.set(b.address, { yetis: [{ id: "0x2", number: 2, name: "Mystic Yeti #2" }], lofi: 0, tier: null });
+  const fly = async (p, pilot) => { const s = (await call("POST", "/api/run/start", { pilot, rules: 3 }, p.token)).body; advance(120_000); return (await call("POST", "/api/run/finish", { runId: s.runId, meters: 300 }, p.token)).body; };
+  // Yeti #2's store record starts below its chain record (as after a store reset with a failed chain read)
+  ranks.read = async () => null;
+  await fly(a, "yeti1"); await fly(b, "yeti2");
+  ranks.read = async (id) => chainRec.get(id) || null;
+  const r = await app.handle(new Request("http://x/api/runlog/flush", { headers: { authorization: "Bearer c" } }));
+  const out = (await r.json()).yetiRanks;
+  assert.equal(out.failed, 0, JSON.stringify(out));
+  assert.ok(sent.includes("0x1") && sent.includes("0x2"), "both Yetis recorded: " + sent);
+  assert.ok(chainRec.get("0x2").meters >= 50_000, "Yeti #2 kept its higher on-chain numbers");
+});

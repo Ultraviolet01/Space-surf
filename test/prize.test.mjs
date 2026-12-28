@@ -260,3 +260,38 @@ test("run log: Cup runs are recorded on Sui too, as mode 1 with the week they we
   const rec = RecordBcs.parse(Buffer.from(sent[0].record, "hex"));
   assert.equal(rec.mode, 1); assert.equal(rec.week, String(r.week)); assert.equal(rec.points, String(r.points));
 });
+
+test("Cup (audit): one payment is one try, and a week is paid only once its board is final", async () => {
+  const s = setup(), p = await s.join("cup-once", "CupOnce");
+  s.paid.set(digest(40), { player: p.address });
+  const first = await s.call("POST", "/api/run/start", { mode: "prize", payment: digest(40) }, p.token);
+  assert.equal(first.status, 200);
+  // a lost answer can be asked for again straight away (same run) ...
+  assert.equal((await s.call("POST", "/api/run/start", { mode: "prize", payment: digest(40) }, p.token)).body.runId, first.body.runId);
+  // ... but not later: by then the world (its seed) is known, and handing it out again would let a player rehearse it
+  s.advance(31_000);
+  const late = await s.call("POST", "/api/run/start", { mode: "prize", payment: digest(40) }, p.token);
+  assert.equal(late.status, 409); assert.match(late.body.error, /already started/);
+  // the run that did start can still be finished, and the board keeps its run id so the admin can check it before paying
+  const f = await s.finish(p, first.body.runId, 200);
+  assert.equal(f.status, "validated");
+  const w = f.week;
+  // right after the week ends, runs started in its last minutes can still land: no payout yet
+  s.advance(Quests.nextWeekAt(s.now()) - s.now() + 1000);
+  const soon = (await s.call("GET", "/api/prize/week?w=" + w)).body;
+  assert.equal(soon.final, false); assert.ok(soon.finalAt > s.now());
+  s.advance(soon.finalAt - s.now() + 1);
+  assert.equal((await s.call("GET", "/api/prize/week?w=" + w)).body.final, true);
+});
+
+test("Cup (audit): a run for a week that is already final doesn't change its board", async () => {
+  const s = setup(), p = await s.join("cup-late", "CupLate");
+  // paid in the last minute of the week, started in the grace period
+  s.advance(Quests.nextWeekAt(s.now()) - s.now() - 60_000);
+  s.paid.set(digest(41), { player: p.address });
+  const r = await s.call("POST", "/api/run/start", { mode: "prize", payment: digest(41) }, p.token);
+  assert.equal(r.status, 200);
+  s.advance(3 * 3_600_000);   // past the week's final time (and the run token's 2 hours)
+  const f = await s.finish(p, r.body.runId, 200);
+  assert.notEqual(f.status, "validated");
+});

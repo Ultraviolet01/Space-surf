@@ -175,15 +175,17 @@
     const when = new Date(d.startsAt).toISOString().slice(0, 10) + " → " + new Date(d.endsAt - 1).toISOString().slice(0, 10);
     const nothing = !p.winners.length;
     el.innerHTML = "<h3><span>Week " + p.week + ' <span class="muted" style="font:600 12px Chakra Petch">' + when + "</span></span>" +
-      '<span class="tag ' + (p.paid ? "paid" : nothing ? "" : "due") + '">' + (p.paid ? "PAID" : nothing ? "NO CUP RUNS" : "TO PAY") + "</span></h3>";
+      '<span class="tag ' + (p.paid ? "paid" : nothing ? "" : "due") + '">' + (p.paid ? "PAID" : nothing ? "NO CUP RUNS" : d.final === false ? "FINISHING" : "TO PAY") + "</span></h3>";
     if (p.paid || nothing) return el;
+    // Cup runs started just before the week ended can still land for a while: pay only once the board is final
+    if (d.final === false) { el.insertAdjacentHTML("beforeend", "<p class='muted'>Late Cup runs can still land until " + esc(new Date(d.finalAt).toISOString().slice(0, 16).replace("T", " ")) + " UTC. Pay after that.</p>"); return el; }
     const fees = BigInt(p.feesAmount);
     const tbl = document.createElement("div");
     const draw = (part) => {
       const shares = split(part + fees, p.winners.length);
       tbl.innerHTML = "<table><thead><tr><th>#</th><th>Pilot</th><th>Address</th><th class='n'>Points</th><th class='n'>Prize</th></tr></thead><tbody>" +
         p.winners.map((e, i) => "<tr><td>" + e.rank + "</td><td>" + esc(e.name) + "</td><td><code>" + esc(e.address.slice(0, 8) + "…" + e.address.slice(-6)) + "</code></td><td class='n'>" +
-          e.points.toLocaleString("en-US") + "</td><td class='n'>" + units(shares[i]) + " " + sym + "</td></tr>").join("") + "</tbody></table>";
+          e.points.toLocaleString("en-US") + (e.run ? " <a href='/api/run/onchain?run=" + esc(e.run) + "' target='_blank' rel='noopener' title='The run on Sui and its replay file on Walrus: check it before paying'>run</a>" : "") + "</td><td class='n'>" + units(shares[i]) + " " + sym + "</td></tr>").join("") + "</tbody></table>";
     };
     draw(BigInt(p.sponsorAmount));
     el.appendChild(tbl);
