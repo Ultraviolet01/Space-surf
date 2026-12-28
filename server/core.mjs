@@ -25,7 +25,7 @@ const NAME_RE = /^[A-Za-z][A-Za-z0-9_]{2,15}$/;
 export class HttpError extends Error { constructor(status, message) { super(message); this.status = status; } }
 
 const DAY = 86_400_000;
-const TOKEN_TTL = 365 * DAY;
+const TOKEN_TTL = 30 * DAY;         // a sign-in lasts 30 days, then the wallet signs a new one (free)
 const RUN_TTL = 2 * 3_600_000;       // a run token is good for 2 hours
 const CLOCK_SLACK = 3000;
 const MAX_PATH = 2_000_000;           // base64 characters of a run's recorded path (gzip'd: hours of flying)
@@ -219,41 +219,56 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
     const bank = prize ? 0 : Math.max(0, Math.floor(((await store.read(questKey(id))).value || {}).lives || 0));
     // The run id is a signed ticket (who, which pilot, when, which mode, the seed), so any server instance can check it later
     const rv = rulesOf(rules), edge = edgeOf(yeti && yeti.traits, rv, prize ? "prize" : "free");
-    const runId = sign({ k: "run", id, p, yo: yeti && yeti.id ? String(yeti.id) : undefined, t0: now(), exp: now() + RUN_TTL, sd: seed, bk: bank, rv, ...edge, ...(prize ? { m: "prize", w: prize.week, pay: prize.digest } : {}) });
-    if (prize && !(await store.create("pay/" + prize.digest, { id, week: prize.week, runId, at: now() }))) {
+    const runId = sign({ k: "run", id, p, yo: yeti && yeti.id ? String(yeti.id) : undefined, t0: now(), exp: now() + RUN_TTL, sd: seed, bk: bank, rv, ...edge, ...(prize ? { m: "prize", w: prize.week, pay: prize.key } : {}) });
+    if (prize && !(await store.create("pay/" + prize.key, { id, week: prize.week, n: prize.n, runId, at: now() }))) {
       // claimed at the same moment by another request: that one's run is the run for this payment
       const a = await prizeRunFor(id, prize.digest);
-      return again(a.runId, a.week);
+      if (a.runId) return again(a.runId, a.week);
+      throw new HttpError(409, "Another start used that payment at the same moment. Try again.");
     }
     return { runId, mode: prize ? "prize" : "free", seed, bankLives: bank, perks: edge.pk || [], xpMul: edge.xm || 1, ...(prize ? { week: prize.week } : {}) };
   }
   // Checks a Prize run payment: the transaction `digest` must hold a RunBought event from this pool, paid by this
   // pilot, this week. Each payment starts one run; asking again with the same payment (say the first start was lost)
   // gives back that same run until it has been flown.
+  // A transaction can hold several Cup payments (several buy_run calls): each is its own run. The first is kept under
+  // "pay/<digest>", the others under "pay/<digest>:<n>".
+  const payPart = (digest, i) => (i ? digest + ":" + i : digest);
   async function prizeRunFor(id, digest) {
     const pz = await getPrize();
     if (!pz) throw new HttpError(404, "Prize mode isn't open yet");
     if (typeof digest !== "string" || !/^[1-9A-HJ-NP-Za-km-z]{32,50}$/.test(digest)) throw new HttpError(400, "Pay for the run first");
-    const key = "pay/" + digest;
-    const seen = (await store.read(key)).value;
-    if (seen) {
-      if (seen.id !== id) throw new HttpError(409, "That payment belongs to another pilot");
-      if (seen.done) throw new HttpError(409, "That payment's run was already flown. Each Prize run is paid separately.");
-      if (seen.runId) {
-        if (now() - (seen.at || 0) > AGAIN_MS) throw new HttpError(409, "That payment's run has already started. Each Cup entry is one run.");
-        return { runId: seen.runId, week: seen.week, digest };
-      }
+    const known = (await store.read("pay/" + digest)).value;
+    if (known && known.id !== id) throw new HttpError(409, "That payment belongs to another pilot");
+    // How many payments the transaction holds, and for which week: known from its first claim, else read from Sui
+    let week, count, fresh = false;
+    if (known) { week = known.week; count = known.n || 1; }
+    else {
+      let pays;
+      try { pays = pz.runPayments ? await pz.runPayments(digest, id) : [await pz.runPayment(digest, id)].filter(Boolean); }
+      catch (e) { console.error("prize payment", e.message); throw new HttpError(503, "Couldn't check your payment on Sui mainnet. Try again in a moment: your payment is safe."); }
+      if (!pays.length) throw new HttpError(402, "No Prize run payment from your wallet was found in that transaction");
+      week = pays[0].week; count = pays.length; fresh = true;
     }
-    let pay;
-    try { pay = await pz.runPayment(digest, id); }
-    catch (e) { console.error("prize payment", e.message); throw new HttpError(503, "Couldn't check your payment on Sui mainnet. Try again in a moment: your payment is safe."); }
-    if (!pay) throw new HttpError(402, "No Prize run payment from your wallet was found in that transaction");
-    const st = await readPrize(pz, Quests.weekNumber(now()), true).catch(() => null);
-    if (st && (BigInt(st.runFee) <= 0n || BigInt(st.sponsor) <= 0n)) throw new HttpError(409, "The Cup opens once its prize pool is funded. Your payment is safe: it flies as soon as the Cup opens this week.");
+    // The first payment in it that hasn't started a run yet (or whose start, moments ago, lost its answer)
+    let started = false, free = -1;
+    for (let i = 0; i < count && free < 0; i++) {
+      const seen = i === 0 ? known : (await store.read("pay/" + payPart(digest, i))).value;
+      if (!seen) { free = i; break; }
+      if (seen.done) continue;
+      if (seen.runId && now() - (seen.at || 0) <= AGAIN_MS) return { runId: seen.runId, week: seen.week, digest };
+      started = true;
+    }
+    if (free < 0) throw new HttpError(409, started ? "That payment's run has already started. Each Cup entry is one run."
+      : "That payment's run was already flown. Each Prize run is paid separately.");
+    if (fresh || free > 0) {
+      const st = await readPrize(pz, Quests.weekNumber(now()), true).catch(() => null);
+      if (st && (BigInt(st.runFee) <= 0n || BigInt(st.sponsor) <= 0n)) throw new HttpError(409, "The Cup opens once its prize pool is funded. Your payment is safe: it flies as soon as the Cup opens this week.");
+    }
     const cur = Quests.weekNumber(now());
-    const late = pay.week === cur - 1 && now() - Quests.nextWeekAt(now() - 7 * DAY) < WEEK_GRACE;
-    if (pay.week !== cur && !late) throw new HttpError(409, "That payment was for an earlier week");
-    return { week: pay.week, digest };   // startRun claims the payment, atomically, together with the new run
+    const late = week === cur - 1 && now() - Quests.nextWeekAt(now() - 7 * DAY) < WEEK_GRACE;
+    if (week !== cur && !late) throw new HttpError(409, "That payment was for an earlier week");
+    return { week, digest, key: payPart(digest, free), n: count };   // startRun claims it, atomically, with the new run
   }
   async function flyRun(req) {
     needPilot(req);

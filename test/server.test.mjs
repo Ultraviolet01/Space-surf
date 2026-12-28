@@ -646,3 +646,16 @@ test("Yeti roles (audit): one Yeti the chain refuses doesn't hold up the others,
   assert.ok(sent.includes("0x1") && sent.includes("0x2"), "both Yetis recorded: " + sent);
   assert.ok(chainRec.get("0x2").meters >= 50_000, "Yeti #2 kept its higher on-chain numbers");
 });
+
+test("a sign-in lasts 30 days, then the wallet signs in again", async () => {
+  const { call, join, advance } = setup();
+  const p = await join("token-age", "TokenAge");
+  assert.equal((await call("GET", "/api/quests", null, p.token)).status, 200);
+  advance(29 * 86_400_000);
+  assert.equal((await call("GET", "/api/quests", null, p.token)).status, 200);
+  advance(2 * 86_400_000);
+  const old = await call("GET", "/api/quests", null, p.token);
+  assert.equal(old.status, 401); assert.match(old.body.error, /Connect your Sui wallet/);
+  const again = await join("token-age", "TokenAge");
+  assert.equal((await call("GET", "/api/quests", null, again.token)).status, 200);
+});

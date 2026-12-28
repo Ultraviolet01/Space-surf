@@ -295,3 +295,24 @@ test("Cup (audit): a run for a week that is already final doesn't change its boa
   const f = await s.finish(p, r.body.runId, 200);
   assert.notEqual(f.status, "validated");
 });
+
+test("Cup: a transaction that buys several runs starts one run per payment, each flown once", async () => {
+  const s = setup(), p = await s.join("cup-multi", "CupMulti");
+  const d = digest(50);
+  s.prize.runPayments = async (dg, player) => (dg === d && player === p.address
+    ? [1, 2, 3].map((run) => ({ week: Quests.weekNumber(s.now()), fee: String(50n * E9), run })) : []);
+  const start = () => s.call("POST", "/api/run/start", { mode: "prize", payment: d }, p.token);
+  const ids = [];
+  for (let i = 0; i < 3; i++) {
+    const r = await start();
+    assert.equal(r.status, 200, JSON.stringify(r.body)); assert.ok(!r.body.again);
+    ids.push(r.body.runId);
+    assert.equal((await s.finish(p, r.body.runId, 100 + i * 50)).status, "validated");
+  }
+  assert.equal(new Set(ids).size, 3, "three different runs, one per payment");
+  const fourth = await start();
+  assert.equal(fourth.status, 409); assert.match(fourth.body.error, /already flown/);
+  // and another pilot can't use any of them
+  const q = await s.join("cup-multi-2", "CupMultiB");
+  assert.equal((await s.call("POST", "/api/run/start", { mode: "prize", payment: d }, q.token)).status, 409);
+});

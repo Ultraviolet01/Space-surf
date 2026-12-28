@@ -27,9 +27,9 @@ This is an internal review, written with an AI assistant. It is not a third-part
 | 5 | Trust in the referee key and the prize admin | Trust model | Documented |
 | 6 | One key signs tickets and also pays gas on both networks | Low | Open, recommendation |
 | 7 | Arcade tickets don't expire | Low | Open, testnet stats only |
-| 8 | Sign-in tokens last a year, with no way to revoke one | Low | Open |
+| 8 | Sign-in tokens lasted a year | Low | **Fixed** (follow-up): 30 days |
 | 9 | The cron secret was compared in non-constant time | Low | **Fixed** |
-| 10 | Only the first Cup payment in one transaction starts a run | Low | Open, the game buys one at a time |
+| 10 | Only the first Cup payment in one transaction started a run | Low | **Fixed** (follow-up) |
 
 **Nothing critical was found.** No finding lets anyone take LOFI from the prize pool, post a score the replay doesn't
 back, use someone else's ticket, or lower a Yeti's role.
@@ -138,20 +138,31 @@ the roles aren't affected.
 **Possible fix (needs a contract upgrade):** have the contract use the ticket's `day` for the streak, or reject a
 ticket more than one day old.
 
-### 8. Sign-in tokens last a year, with no way to revoke one (Low)
+### 8. Sign-in tokens lasted a year (Low): fixed in the follow-up
 
-A pilot token is an HMAC-signed bearer token kept in the browser's `localStorage`, valid for 365 days. A stolen token
-lets someone fly the owner's Yetis on the Ranks under their name. It can't move funds: payments are signed by the
-wallet itself.
+A pilot token is an HMAC-signed bearer token kept in the browser's `localStorage`. It was valid for 365 days. A stolen
+token lets someone fly the owner's Yetis on the Ranks under their name. It can't move funds: payments are signed by
+the wallet itself.
 
-Player text is escaped before it's shown, which limits the XSS risk.
+**Fix:** tokens now last **30 days**. After that the server answers 401, and the game signs the player out and says
+"Your sign-in expired (they last 30 days). Connect your wallet again: it's free." Signing in again is one free wallet
+signature.
 
-**Possible fix:** shorter tokens with silent re-sign-in, or a per-pilot token version the server can bump.
+**Still open:** there's no way to revoke a single token before it expires. A per-pilot token version the server can
+bump would add that. Player text is escaped before it's shown, which limits the XSS risk.
 
-### 10. Only the first Cup payment in one transaction starts a run (Low)
+**Test:** `a sign-in lasts 30 days…` in `test/server.test.mjs`.
+
+### 10. Only the first Cup payment in one transaction started a run (Low): fixed in the follow-up
 
 If a wallet bought two runs in one transaction, only the first would start a run. The game's own buy button buys one
-run per transaction.
+run per transaction, but another wallet or script could buy several.
+
+**Fix:** the server reads every `RunBought` event for the pilot in the transaction, and each payment starts its own
+run. The first payment is kept under `pay/<digest>` as before, the others under `pay/<digest>:<n>`. Each one is still
+claimed atomically, flown once, and bound to the pilot who paid. The 30-second rule from fix 1 applies to each.
+
+**Test:** `Cup: a transaction that buys several runs…` in `test/prize.test.mjs`.
 
 ---
 
@@ -200,7 +211,7 @@ run per transaction.
 
 | Suite | Result |
 |---|---|
-| Unit tests (`npm test`) | 55 passed, including the 3 new audit tests |
+| Unit tests (`npm test`) | 57 passed, including the 3 audit tests and the 2 follow-up tests |
 | Move: arcade | 7 passed |
 | Move: run log | 6 passed |
 | Move: prize | 18 passed |
@@ -209,5 +220,22 @@ run per transaction.
 | Browser: judges' tour (`test/judge-look.mjs`) | all checks passed |
 | Public verifier (`scripts/verify-run.mjs` on the README's example run) | VERIFIED |
 
-All of these except the browser tests and the verifier also run on GitHub Actions on every push
-(`.github/workflows/tests.yml`).
+All of these except the verifier also run on GitHub Actions on every push (`.github/workflows/tests.yml`): unit
+tests, the four Move packages, and both browser tests in Chrome.
+
+## Follow-up (28 December 2026)
+
+An outside review of the repo agreed with this report and listed next steps. Done since then, without needing any
+wallet:
+
+- **Finding 8:** sign-in tokens now last 30 days.
+- **Finding 10:** every Cup payment in a transaction starts its own run.
+- **Browser tests on GitHub:** the full-game and judges' tour tests now run in Chrome on every push.
+
+Still waiting on the owner's wallet:
+
+- **Finding 6:** a separate gas key (fund it, then `set_recorder` on the roles contract).
+- **Finding 7:** tickets that expire (an upgrade of the testnet arcade contract).
+- **Opening the Cup:** its first sponsor deposit.
+
+Finding 4 (bots in the Cup) needs a design decision.

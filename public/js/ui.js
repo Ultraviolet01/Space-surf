@@ -104,7 +104,7 @@
       const r = await apiCall("/holder", null, S.token);
       S.yetis = r.yetis || []; S.tier = r.tier || null; S.holderLoaded = true;
       if (S.onHolder && $("menuPanel").classList.contains("show")) S.onHolder();
-    } catch (e) { if (e.status === 401) return; S.yetis = S.yetis || []; }
+    } catch (e) { if (e.status === 401) { signInExpired(); return; } S.yetis = S.yetis || []; }
     buildPilotPicker();
     const want = store.get(PILOT_KEY);
     const first = S.yetis.slice().sort((a, b) => a.number - b.number)[0];
@@ -578,9 +578,11 @@
     if (locked) alt.textContent = "";
     alt.style.display = alt.textContent ? "" : "none";
     if (!S.token && S.guest && !prize) document.querySelector("#playBtn .play-label").textContent = "PLAY";
-    $("playNote").textContent = locked ? "No Mystic Yeti in this wallet. Space Surf is for Mystic Yeti holders." : !prize ? "" : P && !P.enabled ? "The Cup opens soon: a weekly LOFI prize for the best runs."
+    const expired = S.signInExpired && !S.token;   // shown until the wallet connects again
+    $("playNote").textContent = expired ? "Your sign-in expired (they last 30 days). Connect your wallet again: it's free."
+      : locked ? "No Mystic Yeti in this wallet. Space Surf is for Mystic Yeti holders." : !prize ? "" : P && !P.enabled ? "The Cup opens soon: a weekly LOFI prize for the best runs."
       : P && !P.open ? (P.waiting === "deposit" ? "The Cup opens once its prize pool is funded." : "The Cup is closed right now.") : "Best single run this week wins · top 10 share the prize";
-    $("playNote").classList.toggle("warn", locked);
+    $("playNote").classList.toggle("warn", locked || expired);
   }
   async function loadPrizeInfo(fresh) {
     try { S.prize = await apiCall("/prize" + (fresh ? "?fresh=1" : ""), null, S.token); }
@@ -1378,7 +1380,13 @@
       Demo.sync(r.rec);
       S.quests = Demo.view(); S.bankLives = Demo.lives();
       if (game && game.state === "ready") { game.configure({ bankLives: S.bankLives }); renderReady(); renderQuestStrip(); }
-    } catch (e) { if (e.status === 401) { S.token = null; store.del(TOKEN_KEY); } }
+    } catch (e) { if (e.status === 401) signInExpired(); }
+  }
+  // A sign-in lasts 30 days: once the server turns it down, the player is signed out here too, and told why
+  function signInExpired() {
+    if (!S.token) return;
+    S.signInExpired = true;
+    signOut();
   }
   function signOut() {
     if (root.SkimWallet) root.SkimWallet.disconnect();

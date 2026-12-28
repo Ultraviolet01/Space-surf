@@ -82,9 +82,9 @@ export function prizePool({ client, poolId, packageId, ttlMs = 30_000, now = Dat
         week, fees, runs, players, paid: !!paid };
     });
   }
-  // Finds the Prize run `player` paid for in transaction `digest`: { week, fee, run } or null. Waits a little for a
-  // transaction the wallet just sent to reach the fullnode.
-  async function runPayment(digest, player, { tries = 6 } = {}) {
+  // Every Prize run `player` paid for in transaction `digest`, in order: [{ week, fee, run }] (a transaction can buy several).
+  // Waits a little for a transaction the wallet just sent to reach the fullnode.
+  async function runPayments(digest, player, { tries = 6 } = {}) {
     const want = normalizeSuiAddress(player), pool = normalizeSuiAddress(poolId);
     const type = normalizeSuiAddress(packageId) + "::prize::RunBought";
     for (let i = 0; i < tries; i++) {
@@ -92,16 +92,19 @@ export function prizePool({ client, poolId, packageId, ttlMs = 30_000, now = Dat
       try { r = await client.core.getTransaction({ digest, include: { events: true } }); }
       catch (e) { if (i === tries - 1) throw e; await sleep(800 + i * 400); continue; }
       const tx = r.Transaction;
-      if (!tx || !tx.status || !tx.status.success) return null;
+      if (!tx || !tx.status || !tx.status.success) return [];
+      const out = [];
       for (const ev of tx.events || []) {
         const [pkg, mod, name] = String(ev.eventType).split("::");
         if (normalizeSuiAddress(pkg) + "::" + mod + "::" + name !== type) continue;
         const e = RunBoughtBcs.parse(ev.bcs);
-        if (normalizeSuiAddress(e.pool) === pool && normalizeSuiAddress(e.player) === want) return { week: Number(e.week), fee: e.fee, run: Number(e.run) };
+        if (normalizeSuiAddress(e.pool) === pool && normalizeSuiAddress(e.player) === want) out.push({ week: Number(e.week), fee: e.fee, run: Number(e.run) });
       }
-      return null;
+      return out;
     }
-    return null;
+    return [];
   }
-  return { state, runPayment };
+  // The first of them, or null
+  const runPayment = async (digest, player, opts) => (await runPayments(digest, player, opts))[0] || null;
+  return { state, runPayment, runPayments };
 }
