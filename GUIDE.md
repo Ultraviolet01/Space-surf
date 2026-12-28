@@ -98,8 +98,10 @@ flowchart LR
    writes down every move your rocket makes, and every boost card you pick.
 2. **The referee checks it.** Our server plays your exact moves again in the same world. If the moves don't
    work (for example, the rocket moves impossibly fast, or the score was edited), the run is thrown out.
-3. **It's saved forever.** The checked run is recorded on **Sui** (a public blockchain, like a shared
-   notebook nobody can erase) and the full replay is stored on **Walrus** (public file storage).
+3. **It's saved.** The checked run is recorded on **Sui** (a public blockchain, like a shared notebook) and the
+   full replay is stored on **Walrus** (public file storage). Right now the game uses the free test versions of both,
+   so these are not permanent: a replay file is kept for about 50 days, and the test blockchain is wiped now and then.
+   Your **Yeti's role** is different: it's saved on the real Sui network (mainnet), where it stays for good.
 4. **Anyone can double-check.** After a run, the game shows links to its record. Anyone can download it and
    replay it themselves.
 

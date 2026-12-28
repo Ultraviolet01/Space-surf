@@ -1,5 +1,7 @@
 # Space Surf
 
+[![Tests](https://github.com/Ultraviolet01/Space-surf/actions/workflows/tests.yml/badge.svg)](https://github.com/Ultraviolet01/Space-surf/actions/workflows/tests.yml)
+
 **A 3D space-dodge game where every run is refereed, signed, saved on Sui, and recorded in full on Walrus.**
 
 Fly your **Mystic Yeti** through five zones, scrape past asteroids for bonus points, keep a daily streak and work through
@@ -312,6 +314,20 @@ and per day (`DEMO_RUNS_PER_IP`, default 30; `DEMO_RUNS_PER_DAY`, default 300).
 Anyone can check a run without trusting the server: `node scripts/verify-run.mjs <blob id>` downloads the record,
 checks the signature and the path's hash, and replays the run through the game's own rules.
 
+**What you still trust: the referee's key.** The contract checks a run's ticket, not the run itself: Move can't
+replay a 3D game. It accepts a ticket only if the referee's ed25519 key signed it, so a modified browser can't post
+a score, but whoever holds that key (`REFEREE_SEED`, kept only in the server's environment) could sign a made-up one.
+What limits that:
+
+- **Every ranked run is public and checkable.** Its full record (seed and path) is on Walrus and its blob id is in the
+  ticket on Sui, so a signed run that doesn't replay to its own numbers is visible to anyone running `verify-run.mjs`.
+- **The key can be replaced.** The Arcade's `AdminCap` holder can rotate the referee key and pause submissions
+  (`set_referee`, `set_paused`); the run log has its own `set_referee` and the Yeti role contract `set_recorder`, for the same reason.
+- **No one can spend with it.** The referee key signs tickets and pays gas. It can't move the LOFI prize pool: only
+  the pool's own admin wallet pays winners.
+- **Numbers only go up.** The Yeti role contract refuses any record lower than the one it holds, so a bad key could add
+  points but never wipe a Yeti's history.
+
 **Evidence: a real run on the live site.** A guest run with no wallet (Lofi, 335 m, 6 near misses, 635 points),
 flown on https://space-surf.vercel.app on 23 December 2026:
 
@@ -441,6 +457,17 @@ Checked on both networks: each contract below exists on its own network and not 
 
 The game reads the Mystic Yeti NFTs and LOFI balances from mainnet too. A Sui address is the same on both networks, so
 one wallet works for everything.
+
+### If one network is down
+
+The game reads from both networks, and each part fails on its own, without showing anything inconsistent:
+
+| What's down | What happens |
+|---|---|
+| Sui **mainnet** (Yetis, LOFI, roles, Cup) | The server can't check who holds which Yeti, so ranked runs don't start ("Can't check holdings right now") rather than trusting the browser. Guest and demo runs still work. Role updates wait in a queue and are sent once mainnet is back; the game keeps showing its own copy of each Yeti's record in the meantime. |
+| Sui **testnet** (Arcade, run log) | Runs are still replayed and checked. Run-log records wait in the queue and are retried (up to 8 times, then kept aside for a look by hand); a player's "save on Sui" transaction fails in their wallet and can be sent again. |
+| **Walrus** testnet | The replay file's blob id is worked out on the server first, so the run is still logged on Sui with the right id; the upload stays on its own queue and is retried until the file is stored. Until then, the run's Walrus link doesn't open yet. |
+| **Redis** | Runs can't start: sessions and queues live there. |
 
 ### A run, step by step
 

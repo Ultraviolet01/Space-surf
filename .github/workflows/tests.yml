@@ -1,0 +1,37 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  game-and-server:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Unit tests (game rules, referee, tickets, Walrus, quests, prize, boost cards)
+        run: npm test
+
+  move-contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the Sui CLI
+        run: |
+          curl -sSfL -o sui.tgz https://github.com/MystenLabs/sui/releases/download/mainnet-v1.85.3/sui-mainnet-v1.85.3-ubuntu-x86_64.tgz
+          mkdir sui-cli && tar -xzf sui.tgz -C sui-cli
+          echo "$PWD/sui-cli" >> "$GITHUB_PATH"
+      - name: arcade (testnet)
+        run: cd move && sui move test
+      - name: run_log (testnet)
+        run: cd move-log && sui move test
+      - name: prize (mainnet)
+        run: cd move-prize && sui move test
+      - name: yeti_rank (mainnet)
+        run: cd move-rank && sui move test
