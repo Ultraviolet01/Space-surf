@@ -128,7 +128,7 @@ ok(/Recorded on Sui/.test(logLine) && logged.length >= 1, "run recorded on Sui b
 ok((await page.locator("#goLog a").first().getAttribute("href") || "").includes("/tx/RunLogDigest"), "game-over card links the Sui transaction");
 // The Yeti's lifetime record: its rank and metres flown, which stay with the NFT
 const yetiLine = (await page.locator("#goYeti").innerText().catch(() => "")).replace(/\n/g, " ");
-ok(/CADET|PILOT|ACE/.test(yetiLine) && /run/.test(yetiLine), "game-over card shows the Yeti's lifetime rank: " + yetiLine);
+ok(/STOWAWAY|SPACE CADET|LAUNCH ROOKIE|STARDUST COLLECTOR|ASTEROID CHASER/.test(yetiLine) && /run/.test(yetiLine), "game-over card shows the Yeti's lifetime rank: " + yetiLine);
 // Save on-chain: the server stores the run on Walrus and signs a ticket; the wallet sends set_name + submit_run
 await page.waitForSelector("#chainBtn", { state: "visible", timeout: 8000 }); await shot("06b-save-onchain");
 await page.waitForFunction(() => /Saved on Sui/.test(document.getElementById("chainBtnLabel").textContent), null, { timeout: 15000 });

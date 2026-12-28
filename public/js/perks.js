@@ -91,13 +91,12 @@
   const label = (tw) => (tw ? (tw.type === "Mystic Yeti" ? "One-of-one Yetis" : tw.value + (tw.type === "Fur" ? " Fur" : "")) : "");
 
   // ---------- Lifetime Yeti ranks (kept on Sui mainnet, tied to the NFT) ----------
-  // 35 ranks: 7 titles, each with levels I to V. A rank comes from rank points, earned by everything a Yeti does in
-  // ranked runs (whoever held it), not just how far it flew. Must match move-rank/sources/yeti_rank.move.
-  const TITLES = ["Cadet", "Pilot", "Ace", "Captain", "Commander", "Admiral", "Legend"];
-  const ROMAN = ["I", "II", "III", "IV", "V"];
+  // 35 lifetime roles, from Stowaway to Mystic Yeti God. A role comes from rank points, earned by everything a Yeti does
+  // in ranked runs (whoever held it), not just how far it flew. Must match move-rank/sources/yeti_rank.move.
+  const NAMES = ["Stowaway", "Space Cadet", "Launch Rookie", "Stardust Collector", "Asteroid Chaser", "Rock Dodger", "Speed Booster", "Comet Rider", "Near-Miss Ninja", "Warp Jumper", "Magnet Master", "Nebula Runner", "Meteor Chaser", "Shield Bearer", "Horn Hunter", "Nova Blaster", "Orbit Breaker", "Slow-Mo Sage", "Radar Ace", "Void Walker", "Star Surfer", "Belt Breaker", "Galactic Drifter", "Deep Space Diver", "Milky Way Cruiser", "Warp Master", "Supernova", "Pulsar", "Quasar", "Black Hole Rider", "Cosmic Titan", "Frost Legend", "Yeti Commander", "Galactic Legend", "Mystic Yeti God"];
   const RANK_AT = [0, 150, 190, 250, 310, 400, 520, 660, 840, 1100, 1400, 1750, 2250, 2900, 3700, 4750, 6100, 7800, 9950,
     13000, 16500, 21000, 27000, 34500, 44000, 56000, 72000, 92000, 120000, 150000, 195000, 245000, 315000, 405000, 520000];
-  const RANKS = RANK_AT.map((at, i) => ({ name: TITLES[Math.floor(i / 5)] + " " + ROMAN[i % 5], title: TITLES[Math.floor(i / 5)], level: (i % 5) + 1, at }));
+  const RANKS = RANK_AT.map((at, i) => ({ name: NAMES[i], number: i + 1, at }));
   // What earns rank points (all whole numbers, worked out the same way on-chain)
   const POINTS = [
     { key: "meters", text: "1 per 10 m flown", f: (s) => Math.floor(s.meters / 10) },
@@ -121,5 +120,5 @@
     return r;
   }
 
-  return { PERKS, FUR, HEAD, perksOf, isPerk, traitOfWeek, traitsOfWeek, weeklyMatch, hasTrait, label, RANKS, RANK_AT, TITLES, POINTS, LONG_RUN_M, rankPoints, rankOf, WEEKLY, PER_WEEK };
+  return { PERKS, FUR, HEAD, perksOf, isPerk, traitOfWeek, traitsOfWeek, weeklyMatch, hasTrait, label, RANKS, RANK_AT, NAMES, POINTS, LONG_RUN_M, rankPoints, rankOf, WEEKLY, PER_WEEK };
 });

@@ -504,7 +504,7 @@
   const rankChip = life => {
     const pts = lifePoints(life), r = Perks.rankOf(pts), R = Perks.RANKS[r];
     const how = Perks.POINTS.map(p => p.text).join(", ");
-    return '<span class="ye-rank r' + Math.floor(r / 5) + '" title="Lifetime rank ' + (r + 1) + ' of 35, kept with the Yeti NFT on Sui: it goes to the new holder if the Yeti is sold. Rank points: ' + esc(how) + '">' +
+    return '<span class="ye-rank r' + Math.floor(r / 5) + '" title="Lifetime role ' + (r + 1) + ' of 35, kept with the Yeti NFT on Sui: it goes to the new holder if the Yeti is sold. Rank points: ' + esc(how) + '">' +
       esc(R.name.toUpperCase()) + " <small>" + pts.toLocaleString() + " pts</small></span>";
   };
   const twList = () => (S.tw ? (S.tw.traits || [S.tw]).map(t => ({ type: t.type, value: t.value })) : []);

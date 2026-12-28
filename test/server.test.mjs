@@ -6,6 +6,8 @@ import { memoryStore } from "../server/store.mjs";
 import { testWallet } from "./wallet.mjs";
 import { refereeFromSeed, TicketBcs } from "../server/ticket.mjs";
 import crypto from "node:crypto";
+import fsSync from "node:fs";
+const require_fs = () => fsSync;
 
 const NET_OFF = { sui: null };   // no Sui client: plain-key sign-ins are checked offline
 
@@ -367,6 +369,10 @@ test("snapshot without the contract uses the server's board", async () => {
   assert.equal(stored[0].sig, null);   // no referee key set: unsigned
 });
 
+const moveNames = () => {
+  const src = require_fs().readFileSync(new URL("../move-rank/sources/yeti_rank.move", import.meta.url), "utf8");
+  return [...src.match(/NAMES: vector<vector<u8>> = vector\[([^\]]*)\]/)[1].matchAll(/b"([^"]*)"/g)].map((m) => m[1]);
+};
 test("Yeti traits: perks in Cruise only, the trait of the week, and lifetime totals that stay with the Yeti", async () => {
   const Perks = (await import("node:module")).createRequire(import.meta.url)("../public/js/perks.js");
   const Quests = (await import("node:module")).createRequire(import.meta.url)("../public/js/quests.js");
@@ -394,9 +400,10 @@ test("Yeti traits: perks in Cruise only, the trait of the week, and lifetime tot
   assert.equal(f.yetiLife.rankName, Perks.RANKS[Perks.rankOf(f.yetiLife.points)].name);
   assert.ok(f.yetiLife.points > Math.floor(f.meters / 10), "rank points count more than distance (days flown, near misses ...)");
   // 35 ranks, the same points formula as the Move contract (move-rank/tests checks 650 there too)
-  assert.equal(Perks.RANKS.length, 35); assert.equal(Perks.RANKS[34].name, "Legend V");
+  assert.equal(Perks.RANKS.length, 35); assert.equal(Perks.RANKS[34].name, "Mystic Yeti God"); assert.equal(new Set(Perks.NAMES).size, 35);
+  const names = moveNames(); assert.deepEqual(names, Perks.NAMES, "role names match the contract");
   assert.equal(Perks.rankPoints({ meters: 2000, longRuns: 1, best: 2000, nearMisses: 20, stardust: 150, horns: 1, cards: 3, days: 1 }), 650);
-  assert.equal(Perks.RANKS[Perks.rankOf(650)].name, "Pilot II");
+  assert.equal(Perks.RANKS[Perks.rankOf(650)].name, "Speed Booster");
   const moveSrc = (await import("node:fs")).readFileSync(new URL("../move-rank/sources/yeti_rank.move", import.meta.url), "utf8");
   assert.equal(moveSrc.match(/RANK_AT: vector<u64> = vector\[([^\]]*)\]/)[1].split(",").map(Number).join(), Perks.RANK_AT.join(), "rank thresholds match the contract");
   const wk = (await call("GET", "/api/leaderboard/week?mode=free")).body;
@@ -439,7 +446,7 @@ test("Mystic Yeti pilots: only the holder can fly a Yeti; LOFI tier shows on the
   const h = await call("GET", "/api/holder", null, a.token);
   assert.equal(h.status, 200);
   assert.deepEqual(h.body.yetis, [{ number: 4526, name: "Mystic Yeti #4526", pilot: "yeti4526", traits: {}, perks: [], objectId: "0x1",
-    life: { meters: 0, runs: 0, longRuns: 0, best: 0, nearMisses: 0, stardust: 0, horns: 0, cards: 0, days: 0, points: 0, rank: 0, rankName: "Cadet I", next: { name: "Cadet II", at: 150 }, at: 0, onChain: false } }]);
+    life: { meters: 0, runs: 0, longRuns: 0, best: 0, nearMisses: 0, stardust: 0, horns: 0, cards: 0, days: 0, points: 0, rank: 0, rankName: "Stowaway", next: { name: "Space Cadet", at: 150 }, at: 0, onChain: false } }]);
   assert.equal(h.body.tier, "silver");
   assert.equal((await call("GET", "/api/holder")).status, 401);
 

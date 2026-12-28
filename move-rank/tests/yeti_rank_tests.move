@@ -17,11 +17,12 @@ fun points_come_from_everything_not_just_distance() {
     // no distance at all, but near misses, cards and days still count
     assert!(yeti_rank::points_for(0, 0, 0, 10, 0, 0, 2, 1) == 120);
     assert!(yeti_rank::rank_for(0) == 0 && yeti_rank::rank_for(149) == 0 && yeti_rank::rank_for(150) == 1);
-    assert!(yeti_rank::rank_for(650) == 6);   // Pilot II
+    assert!(yeti_rank::rank_for(650) == 6);   // Speed Booster
     assert!(yeti_rank::rank_for(520_000) == 34 && yeti_rank::rank_for(9_999_999) == 34);
-    assert!(yeti_rank::rank_name(0) == utf8(b"Cadet I"));
-    assert!(yeti_rank::rank_name(6) == utf8(b"Pilot II"));
-    assert!(yeti_rank::rank_name(34) == utf8(b"Legend V"));
+    assert!(yeti_rank::rank_name(0) == utf8(b"Stowaway"));
+    assert!(yeti_rank::rank_name(4) == utf8(b"Asteroid Chaser"));
+    assert!(yeti_rank::rank_name(6) == utf8(b"Speed Booster"));
+    assert!(yeti_rank::rank_name(34) == utf8(b"Mystic Yeti God"));
 }
 
 #[test]
@@ -80,7 +81,7 @@ fun admin_can_hand_over_the_recorder() {
     s.next_tx(OTHER);
     let mut r = s.take_shared<YetiRanks>();
     yeti_rank::record(&mut r, yeti(7), 1500, 1, 1, 1500, 0, 0, 0, 0, 1, s.ctx());
-    assert!(yeti_rank::rank_of(&r, yeti(7)) == 4);   // 150 + 20 + 50 + 150 = 370 points: Cadet V
+    assert!(yeti_rank::rank_of(&r, yeti(7)) == 4);   // 150 + 20 + 50 + 150 = 370 points: Asteroid Chaser
     ts::return_shared(r);
     s.end();
 }
