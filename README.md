@@ -38,10 +38,17 @@ flying their own Yeti; every step works without a wallet, and **every run you fl
 1. **Fly now**: a guest run with boost cards, short zones and quests. When it ends, the game-over card links to the
    run's Sui transaction and its replay file on Walrus.
 2. **Quests, streak and badges**: today's quests, the streak road, banked lives and the badges you earn.
-3. **Fly a Mystic Yeti**: a one-off test flight on a one-of-one showcase Yeti (real Yeti, real art). Back home, the
-   rocket's rider is Lofi again. The game itself is for Mystic Yeti holders: a connected wallet without one can't play.
-4. **Try the Cup**: a free practice run under the weekly LOFI Cup's rules (no streak lives, no quests), not counted.
-5. **See the Ranks** (Cruise and Cup weekly boards, all-time on Sui) and 6. **the prize** panel.
+3. **Fly a Mystic Yeti**: a one-off test flight on a one-of-one showcase Yeti (real Yeti, real art), with its trait
+   perks. The game-over card shows the role this run would earn a real Yeti (for example "Stowaway, 64 pts, 86 pts to
+   Space Cadet"); nothing is saved for a showcase Yeti. Back home, the rocket's rider is Lofi again. The game itself is
+   for Mystic Yeti holders: a connected wallet without one can't play.
+4. **Your Yeti matters**: the step lists **this week's 5 traits of the week** right on the tour card, and opens the
+   page on trait perks, traits of the week (2x XP) and the 35 lifetime roles kept on Sui mainnet with the NFT.
+5. **Try the Cup**: a free practice run under the weekly LOFI Cup's rules (no perks, no streak lives, no quests), not counted.
+6. **See the Ranks** (Cruise and Cup weekly boards, ★ marks a trait of the week, all-time on Sui) and 7. **the prize** panel.
+
+**Where the traits of the week show up:** on the tour card (step 4), on the home screen under the pilot (★ This week,
+2x XP, or ★ your trait · trait of the week when your Yeti has one), as a ★ tag on the weekly Ranks, and in How to play.
 
 The tour works on phones too: drag to steer, tap a card to pick a boost.
 

@@ -180,7 +180,7 @@
     $("altPlay").onclick = altPlay;
     setupTour();
     // Wake the server and keep its config now, so the first run's seed comes back fast (no cold start on take-off)
-    getConf().then(c => { if (c && c.traitOfWeek) { S.tw = c.traitOfWeek; refreshHome(); } }).catch(() => null);
+    getConf().then(c => { if (c && c.traitOfWeek) { S.tw = c.traitOfWeek; refreshHome(); if (S.showTourTw) S.showTourTw(); } }).catch(() => null);
     S.gameMode = store.get(MODE_KEY) === "prize" ? "prize" : "free";
     document.querySelectorAll("#modeSwitch .mode-opt").forEach(b => { b.onclick = () => setMode(b.dataset.mode); });
     document.querySelectorAll("#lbTabs button").forEach(b => { b.onclick = () => openLeaderboard(b.dataset.tab); });
@@ -247,9 +247,9 @@
   // ---------- How to play: five swipeable pages ----------
   let howPage = 0, howBuilt = false;
   const HOW_PAGES = 9;
-  function openHow() {
+  function openHow(page) {
     if (!howBuilt) { buildHow(); howBuilt = true; }
-    goHow(0, true);
+    goHow(Number.isInteger(page) ? page : 0, true);
     show("howPanel");
   }
   function goHow(i, instant) {
@@ -692,6 +692,9 @@
     $("tourRanks").onclick = go(() => openLeaderboard("free"));
     $("tourPrize").onclick = go(() => openPrize());
     $("tourHow").onclick = go(() => openHow());
+    $("tourYetiEdge").onclick = go(() => { openHow(5); setTimeout(() => $("howYetiEdge").scrollIntoView({ block: "start", behavior: "smooth" }), 450); });   // How to play, page 6: Your Yeti (perks, traits of the week, roles)
+    S.showTourTw = () => { const t = twList(); $("tourTw").textContent = t.length ? "★ This week, 2x XP: " + t.map(x => Perks.label(x)).join(" · ") : ""; };
+    S.showTourTw();
     $("tourBtn").onclick = () => card.classList.add("show");
     // The tour pops up as soon as the game loads, for anyone who isn't flying their own Yeti yet (judges, visitors,
     // a wallet with no Yeti). A Yeti holder signing in doesn't need it (the Tour button still opens it).
@@ -897,7 +900,8 @@
       // A demo run: replayed by the server and recorded on Sui all the same
       const demoId = S.activeDemo;
       if (demoId) packPath(result.path).then(p => apiCall("/run/finish", { runId: demoId, path: p.data, z: p.z, meters: result.meters }, null))
-        .then(r => { if (live() && r.status === "validated") trackOnchain(r.onchain); }).catch(() => null);
+        .then(r => { if (live() && r.status === "validated") { trackOnchain(r.onchain); showTrialRole(result); } }).catch(() => null);
+      showTrialRole(result);
       return;
     }
     goStatus(["Sending to the Ranks...", "wait"]); showYetiLife(null);
@@ -1070,6 +1074,21 @@
       "<span>" + life.runs + " run" + (life.runs === 1 ? "" : "s") + " · " + esc(distTxt(life.meters)) + (nx ? " · " + (nx.at - life.points).toLocaleString() + " pts to " + esc(nx.name) : " · top rank") + "</span>" +
       '<div class="bar"><span style="width:' + pct + '%"></span></div>' +
       "<span>" + (life.onChain ? "Kept with the Yeti NFT on Sui mainnet" : "Goes with the Yeti if it's sold") + "</span>";
+  }
+  // A tour test flight on a showcase Yeti: show the role this one run would earn a real Yeti (nothing is saved for it)
+  function showTrialRole(result) {
+    if (!isDemo(S.pilot) || !result) return;
+    const m = result.meters || 0;
+    const st = { meters: m, runs: 1, longRuns: m >= Perks.LONG_RUN_M ? 1 : 0, best: m, nearMisses: result.nearMisses || 0, stardust: result.stardust || 0,
+      horns: result.horns || 0, cards: (result.boosts && result.boosts.length) || 0, days: 1 };
+    const pts = Perks.rankPoints(st), r = Perks.rankOf(pts), nx = Perks.RANKS[r + 1], cur = Perks.RANKS[r];
+    const pct = nx ? Math.max(2, Math.min(100, Math.round(((pts - cur.at) / (nx.at - cur.at)) * 100))) : 100;
+    const el = $("goYeti");
+    el.className = "go-yeti";
+    el.innerHTML = "<span>Test flight · on a real Yeti this run would earn</span>" + rankChip({ points: pts }) +
+      (nx ? "<span>" + (nx.at - pts).toLocaleString() + " pts to " + esc(nx.name) + "</span>" : "") +
+      '<div class="bar"><span style="width:' + pct + '%"></span></div>' +
+      "<span>Real Yetis climb 35 roles, Stowaway to Mystic Yeti God, kept on Sui mainnet with the NFT</span>";
   }
   function trackOnchain(oc) {
     clearTimeout(logTimer);

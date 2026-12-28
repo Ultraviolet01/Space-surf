@@ -47,10 +47,21 @@ ok(/Guest run: not ranked/.test(await page.$eval("#goRank", (e) => e.innerText))
 await page.waitForFunction(() => /Recorded on Sui/.test(document.getElementById("goLog").textContent), null, { timeout: 20000 }).catch(() => {});
 ok(/Recorded on Sui/.test(await page.$eval("#goLog", (e) => e.innerText)) && logged.length >= 1, "the judge's run is recorded on Sui with no wallet: " + (await page.$eval("#goLog", (e) => e.innerText)));
 await page.screenshot({ path: OUT + "/judge-recorded.png" });
+ok(/would earn/.test(await page.$eval("#goYeti", (e) => e.innerText)) && /35 roles/.test(await page.$eval("#goYeti", (e) => e.innerText)),
+  "the test flight shows the role it would earn a real Yeti: " + (await page.$eval("#goYeti", (e) => e.innerText)).replace(/\s+/g, " "));
 await page.screenshot({ path: OUT + "/judge-over.png" });
 // Tour step 4: a free Cup practice run
 await page.click("#endHomeBtn"); await page.waitForTimeout(500);
 ok((await page.$$(".pilot-card")).length === 0 && /LOFI/.test(await page.$eval("#pilotBlurb", (e) => e.innerText)), "back home after the test flight: Lofi is back in the seat");
+// Tour step 4: your Yeti matters (this week's 5 traits on the tour, then the perks and roles page)
+await page.click("#tourBtn"); await page.waitForTimeout(300);
+ok(/This week, 2x XP: .+·.+·.+·.+·/.test(await page.$eval("#tourTw", (e) => e.innerText)), "the tour lists this week's 5 traits: " + (await page.$eval("#tourTw", (e) => e.innerText)));
+await page.click("#tourYetiEdge"); await page.waitForSelector("#howPanel.show", { timeout: 5000 }); await page.waitForTimeout(900);
+ok(/6 \/ 9/.test(await page.$eval("#howStep", (e) => e.textContent)) && /35 lifetime roles/.test(await page.$eval("#howYetiEdge", (e) => e.innerText)), "the Yeti step opens perks, traits of the week and the 35 roles");
+await page.screenshot({ path: OUT + "/judge-yeti-edge.png" });
+await page.keyboard.press("Escape"); await page.waitForTimeout(300);
+if (await page.locator("#howPanel.show").count()) await page.click("#howBack, #howPanel .back").catch(() => {});
+await page.waitForSelector("#menuPanel.show", { timeout: 5000 });
 // Tour step 2: quests, streak and badges, no wallet
 await page.click("#tourBtn"); await page.click("#tourQuests"); await page.waitForSelector("#questPanel.show", { timeout: 5000 });
 ok(/streak/i.test(await page.locator("#questPanel").innerText()), "the tour opens quests, the streak and badges without a wallet");
