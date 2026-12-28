@@ -19,7 +19,8 @@ kept on Sui mainnet under the NFT itself, so the rank goes with the Yeti when it
 | **New here?** | Read [Space Surf, in plain words](GUIDE.md): a 3-minute, no-jargon guide |
 | **Demo video** | https://www.youtube.com/watch?v=nBag4Rc6hZk |
 | **Code** | https://github.com/Ultraviolet01/Space-surf |
-| **Security** | [Security audit of the contracts and referee](SECURITY-AUDIT.md): nothing critical; 3 medium issues fixed; bot-like Cup runs are held for review before payout |
+| **Security** | [Security audit of the contracts and referee](SECURITY-AUDIT.md): nothing critical; 3 medium issues fixed |
+| **Fair play (Cup)** | Every Cup run gets a [bot check](#the-cups-bot-check-flagged-runs-are-reviewed-before-payout): a run that moves like a program is marked **IN REVIEW**, and the week's LOFI is paid only after the Cup admin clears or disqualifies it |
 | **Network** | Sui testnet + Walrus testnet (free to play and to store; mainnet is one setting away, see below) |
 | **Package / Arcade object** | `0x4630841d68a3e999abb75d76b4377d71931f9e51745f2a9f7e81607d6cba7bc5` / `0x63e151cfd98d69a017fec1e8aba90872eceb10c00c834bc7f5ed4aadd1169b72` |
 | **Run log (every ranked and demo run)** | package `0x635c614ecc78b668758bb88e40f7a44d296f04f1504ece6b4d5091b48b367d92`, RunLog object [`0x857fc9a4…5333fa`](https://suiscan.xyz/testnet/object/0x857fc9a43663b515c0adeb75f6eea7f9ca27103289aead927ecb343dbe5333fa), recorded by `0x7298a86b…1df405` |
@@ -29,7 +30,8 @@ kept on Sui mainnet under the NFT itself, so the rank goes with the Yeti when it
 > **Short description:** Space Surf is an arcade space-dodge game whose leaderboard lives in a Sui Move contract. A
 > server referee replays every ranked run from its seed and the rocket's recorded path, stores the full run record on Walrus and signs a ticket
 > holding the Walrus blob id; the player's own wallet submits it; the contract verifies the signature, Arcade, sender
-> and replay itself, then updates the on-chain Ranks, quests and badges.
+> and replay itself, then updates the on-chain Ranks, quests and badges. Cup runs, which win real LOFI, also get a bot
+> check: a run that moves like a program is held for the Cup admin's review before the week is paid.
 
 ---
 
@@ -49,6 +51,11 @@ flying their own Yeti; every step works without a wallet, and **every run you fl
    page on trait perks, traits of the week (2x XP) and the 35 lifetime roles kept on Sui mainnet with the NFT.
 5. **Try the Cup**: a free practice run under the weekly LOFI Cup's rules (no perks, no streak lives, no quests), not counted.
 6. **See the Ranks** (Cruise and Cup weekly boards, ★ marks a trait of the week, all-time on Sui) and 7. **the prize** panel.
+
+**Fair play in the Cup:** every Cup run is replayed, then checked for how the rocket moves. A run that moves like a
+program (top speed, dead stops) is marked **IN REVIEW** on the Cup board, and the week is paid only after the Cup
+admin looks at it ([how it works](#the-cups-bot-check-flagged-runs-are-reviewed-before-payout)). You can run the same check on any run yourself: `node
+scripts/verify-run.mjs <blob id>` prints a `bot check:` line next to the replay result.
 
 **Where the traits of the week show up:** on the tour card (step 4), on the home screen under the pilot (★ This week,
 2x XP, or ★ your trait · trait of the week when your Yeti has one), as a ★ tag on the weekly Ranks, and in How to play.
@@ -81,7 +88,8 @@ flowchart TB
     Fly -- "💥 crash: the run ends" --> Check["🧑‍⚖️ The referee replays<br/>every move to check it"]
     Check --> Saved["⛓️ Saved on Sui<br/>replay file on Walrus"]
     Saved --> Cruise["🏁 Cruise: weekly leaderboard,<br/>quests, streaks, badges"]
-    Saved --> Cup["🏆 Cup: top 10 share<br/>the weekly LOFI prize"]
+    Saved --> BotCheck["🤖 Cup runs: bot check<br/>bot-like runs are reviewed<br/>before the prize is paid"]
+    BotCheck --> Cup["🏆 Cup: top 10 share<br/>the weekly LOFI prize"]
     Saved --> Rank["🎖️ Your Yeti climbs 35 roles<br/>Stowaway to Mystic Yeti God, kept with the NFT"]
 ```
 
@@ -443,6 +451,7 @@ flowchart TB
     subgraph Vercel["Server on Vercel: server/core.mjs"]
         Session["Run sessions<br/>random seed, rules version"]
         Referee["Replay referee<br/>the same sim.js in Node"]
+        Bot["Bot check, Cup runs<br/>botcheck.mjs"]
         Queue["Run log queue<br/>signed with the referee key"]
         Redis[("Upstash Redis")]
     end
@@ -457,6 +466,7 @@ flowchart TB
         Prize[("prize contract<br/>weekly LOFI Cup pool")]
     end
     Anyone(["Anyone: scripts/verify-run.mjs<br/>downloads and replays any run"])
+    Admin(["Cup admin: prize.html<br/>reviews flagged runs, pays the week"])
 
     UI --> Sim --> Render
     UI -- "1 get a seed" --> Session
@@ -469,6 +479,9 @@ flowchart TB
     Session -- "holds this Yeti?<br/>Cup fee paid?" --> Mainnet
     Wallet -- "buy_run in LOFI" --> Prize
     Queue -- "Yeti stats<br/>role-ups at once, rest daily" --> Roles
+    Referee -- "Cup runs" --> Bot
+    Bot -- "flagged: payout held<br/>until reviewed" --> Admin
+    Admin -- "pay_week" --> Prize
     Walrus --> Anyone
 ```
 
@@ -492,7 +505,7 @@ The game reads from both networks, and each part fails on its own, without showi
 
 | What's down | What happens |
 |---|---|
-| Sui **mainnet** (Yetis, LOFI, roles, Cup) | The server can't check who holds which Yeti, so ranked runs don't start ("Can't check holdings right now") rather than trusting the browser. Guest and demo runs still work. Role updates wait in a queue and are sent once mainnet is back; the game keeps showing its own copy of each Yeti's record in the meantime. |
+| Sui **mainnet** (Yetis, LOFI, roles, Cup) | The server can't check who holds which Yeti, so ranked runs don't start ("Can't check holdings right now") rather than trusting the browser. Guest and demo runs still work. Role updates wait in a queue and are sent once mainnet is back; the game keeps showing its own copy of each Yeti's record in the meantime. Cup review decisions wait too: the server checks the admin key on mainnet. |
 | Sui **testnet** (Arcade, run log) | Runs are still replayed and checked. Run-log records wait in the queue and are retried (up to 8 times, then kept aside for a look by hand); a player's "save on Sui" transaction fails in their wallet and can be sent again. |
 | **Walrus** testnet | The replay file's blob id is worked out on the server first, so the run is still logged on Sui with the right id; the upload stays on its own queue and is retried until the file is stored. Until then, the run's Walrus link doesn't open yet. |
 | **Redis** | Runs can't start: sessions and queues live there. |
@@ -514,6 +527,10 @@ sequenceDiagram
     Note over G: The world comes from the seed.<br/>The rocket's position is recorded every 1/60 s,<br/>and boost card picks are written into the path.
     G->>S: POST /api/run/finish with the path
     S->>S: replay the path through sim.js
+    opt Cup run
+        S->>S: bot check (server/botcheck.mjs)
+        Note over S: Moves like a program? The run still counts,<br/>marked IN REVIEW, and the week is paid only after<br/>the Cup admin clears or disqualifies it.
+    end
     S-->>G: the replay's result (never the game's own numbers)
     S->>W: referee-signed record: seed, path, result
     W-->>S: blob id
@@ -535,7 +552,8 @@ sequenceDiagram
 | Contract tests | `move/tests/arcade_tests.move` (a full session, plus forged, replayed, wrong-Arcade and stolen tickets refused), `move/tests/fixtures.move` (tickets signed by the real server code, generated) |
 | Game, quests, UI | `public/js/` (`sim.js`: the gameplay rules, shared with the replay referee; `game.js`: drawing and steering; `boosts.js`: the boost card screen; `quests.js`, `ui.js`) |
 | Yeti perks, trait of the week, ranks | `public/js/perks.js` (shared by the game and the server); `move-rank/sources/yeti_rank.move` (lifetime ranks on mainnet, tests in `move-rank/tests/`); `server/rank.mjs` sends rank updates; `scripts/deploy-rank.mjs` publishes it |
-| Verify any run | `scripts/verify-run.mjs <blob id>`: downloads the record from Walrus, checks the signature and path hash, replays it |
+| Verify any run | `scripts/verify-run.mjs <blob id>`: downloads the record from Walrus, checks the signature and path hash, replays it, and runs the bot check |
+| Cup bot check and review | `server/botcheck.mjs` (how the rocket moves step to step); `POST /api/prize/review` and `GET /api/prize/trace` in `server/core.mjs`; the review panel in `public/prize.html`; tests in `test/botcheck.test.mjs` and `test/prize.test.mjs`, with `test/hands.mjs` flying runs on copies of the game's keyboard, mouse and touch steering |
 | Sui wallets (connect, sign, transactions, reads) | `public/js/wallet.js`, with `public/vendor/sui.js` built from the official SDK (`src/sui-browser.mjs`) |
 | Referee API, tickets, Walrus | `server/core.mjs`, `server/ticket.mjs` (BCS ticket), `server/sui.mjs` (sign-in check), `server/walrus.mjs`, `server/board.mjs` (reads the Ranks from Sui) |
 | Storage | `server/store.mjs` (Upstash Redis with compare-and-swap) |
@@ -561,6 +579,8 @@ proof (scores, quests, badges, ranks) is on Sui, and every saved run's details a
   free Cup practice run, on desktop and a phone. `node test/judge-video.mjs` records a 30-second video of it (kept out of the repo).
 
 ## Roadmap
+- A stronger Cup bot defence, for bots that copy the game's own steering: reveal the world in chunks as the run goes,
+  so no one can plan against the whole world in advance.
 - Platinum badges as Sui objects (NFT trophies) in the pilot's wallet.
 - A small SDK so other games can reuse the referee + ticket + Walrus pattern.
 
@@ -654,7 +674,8 @@ Cruise, Cup, All time). In code and the API they are `free` and `prize`. Boost c
   checks the pilot is a Yeti the wallet holds, before it looks at the payment). Each run costs the pool's run fee in
   LOFI (`buy_run`, on mainnet, from the player's wallet); the server checks the payment's `RunBought` event before the
   run can take off (one run per payment, `/api/run/start` with `mode: "prize"`). Cup runs are plain (no banked lives,
-  no quests, no on-chain save) and go only on the Cup weekly board.
+  no quests, no on-chain save) and go only on the Cup weekly board. Every Cup run also gets the
+  [bot check](#the-cups-bot-check-flagged-runs-are-reviewed-before-payout): a run that moves like a program is marked IN REVIEW and its prize waits for the Cup admin.
 
 ## Weekly LOFI prize pool
 
@@ -679,8 +700,12 @@ winners are paid to the same address on mainnet.
   `PrizeAdmin`, reviews any run the bot check flagged (above), checks the winners and signs `pay_week`. A week can be paid once, only after it ends, to at most 10
   winners, each of whom must have bought a Prize run that week (the contract checks). The server never holds a key that
   can move the LOFI.
+- **Bot check before payout**: a week with a bot-flagged run in its top 10 shows **TO REVIEW** on `/prize.html`, and
+  its Pay button stays off until the admin's wallet clears or disqualifies each one (decisions are kept under
+  `cupreview/<week>`; a flagged run's path is kept 90 days under `cupcheck/<run>` for the review chart). The current
+  week is listed too, so flagged runs can be reviewed as they come in. See [the bot check](#the-cups-bot-check-flagged-runs-are-reviewed-before-payout).
 - **In the game**: the **Prize** panel shows this week's prize, the run fee, the live top 10 with what each would win
-  and the countdown.
+  and the countdown. A run waiting for review carries an **IN REVIEW** tag there and on the Cup board.
 
 Setting it up (once): open `/prize.html` with no pool configured and press **Publish the contract & create the pool**.
 Your wallet (on mainnet, with a little SUI for gas) publishes `move-prize` (the bytecode in `public/prize-bytecode.json`,
