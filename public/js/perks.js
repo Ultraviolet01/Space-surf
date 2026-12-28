@@ -5,7 +5,8 @@
  * Gear. Each edge is a sidegrade (a smaller version of a boost card), never extra speed, so a good pilot still beats a
  * rare Yeti. The Cup has none: every Yeti flies it exactly the same.
  *
- * Each week (Monday 00:00 UTC) one trait is the trait of the week: Yetis with it earn double boost XP in Cruise that week.
+ * Each week (Monday 00:00 UTC) 5 traits are the traits of the week: Yetis with any of them earn double boost XP in Cruise
+ * that week. The schedule is fixed and automatic: every Monday the next 5 come round (see the README for the season).
  *
  * The rules of each perk are in js/sim.js (applyPerks); this file only says which Yeti gets which.
  */
@@ -64,13 +65,22 @@
   FUR_IDS.forEach((k) => FUR[k].forEach((v) => WEEKLY.push({ type: "Fur", value: v })));
   HEAD_IDS.forEach((k) => HEAD[k].forEach((v) => WEEKLY.push({ type: "Head Gear", value: v })));
   WEEKLY.push({ type: "Mystic Yeti", value: "One-of-one" });
-  // Week w gets entry (w * STEP) mod n, with STEP sharing no factor with n, so every trait comes round once per cycle
-  // and the weeks jump between Furs and Head Gear
+  // The list is walked in a fixed shuffled order: position i is entry (i * STEP) mod n, with STEP sharing no factor with
+  // n, so the order jumps between Furs and Head Gear and every trait comes round once per cycle. Week w takes the next
+  // PER_WEEK positions, so the 5 traits of a week are always different, and all of them come round every ~9 weeks.
+  const PER_WEEK = 5;
   const gcd = (a, b) => (b ? gcd(b, a % b) : a);
   let STEP = 17; while (gcd(STEP, WEEKLY.length) !== 1) STEP++;
-  function traitOfWeek(week) {
-    const w = Math.max(0, Math.floor(Number(week) || 0));
-    return WEEKLY[(w * STEP) % WEEKLY.length];
+  function traitsOfWeek(week) {
+    const w = Math.max(0, Math.floor(Number(week) || 0)), out = [];
+    for (let k = 0; k < PER_WEEK; k++) out.push(WEEKLY[((w * PER_WEEK + k) * STEP) % WEEKLY.length]);
+    return out;
+  }
+  const traitOfWeek = (week) => traitsOfWeek(week)[0];
+  // Does a Yeti have any of this week's traits? Returns the one it has, or null
+  function weeklyMatch(traits, list) {
+    for (const tw of list || []) if (hasTrait(traits, tw)) return tw;
+    return null;
   }
   function hasTrait(traits, tw) {
     const t = traits || {};
@@ -92,5 +102,5 @@
     return r;
   }
 
-  return { PERKS, FUR, HEAD, perksOf, isPerk, traitOfWeek, hasTrait, label, RANKS, rankOf, WEEKLY };
+  return { PERKS, FUR, HEAD, perksOf, isPerk, traitOfWeek, traitsOfWeek, weeklyMatch, hasTrait, label, RANKS, rankOf, WEEKLY, PER_WEEK };
 });

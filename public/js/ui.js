@@ -505,19 +505,20 @@
     return '<span class="ye-rank r' + r + '" title="Lifetime rank, kept with the Yeti NFT on Sui: it goes to the new holder if the Yeti is sold">' +
       esc(R.name.toUpperCase()) + " <small>" + esc(distTxt(life.meters)) + " flown</small></span>";
   };
-  const twWord = () => (S.tw ? Perks.label({ type: S.tw.type, value: S.tw.value }) : "");
+  const twList = () => (S.tw ? (S.tw.traits || [S.tw]).map(t => ({ type: t.type, value: t.value })) : []);
   function edgeHtml(id) {
     const y = yetiNum(id) ? yetiOf(id) : null;
-    const tw = S.tw ? { type: S.tw.type, value: S.tw.value } : null;
+    const tws = twList();
     let h = "";
     if (y && y.life && !y.demo) h += rankChip(y.life);
     if (S.gameMode === "prize") return h + (y ? '<span class="ye-note">Cup: no perks, every Yeti flies the same</span>' : "");
     if (y) {
       const perks = y.perks || Perks.perksOf(y.traits);
       h += perks.map(k => { const P = Perks.PERKS[k]; return P ? '<span class="ye-perk" title="' + esc(P.text + " (Cruise)") + '"><i>' + P.icon + "</i>" + esc(P.name) + "</span>" : ""; }).join("");
-      if (tw && Perks.hasTrait(y.traits, tw)) return h + '<span class="ye-tw" title="This Yeti has the trait of the week: double boost XP in Cruise until Monday">★ Trait of the week · 2x XP</span>';
+      const got = Perks.weeklyMatch(y.traits, tws);
+      if (got) return h + '<span class="ye-tw" title="This Yeti has one of this week\'s 5 traits: double boost XP in Cruise until Monday 00:00 UTC">★ ' + esc(Perks.label(got)) + " · trait of the week · 2x XP</span>";
     }
-    if (tw) h += '<span class="ye-tw off" title="Yetis with this trait earn double boost XP in Cruise until Monday 00:00 UTC">★ This week: ' + esc(twWord()) + " · 2x XP</span>";
+    if (tws.length) h += '<span class="ye-tw off" title="Yetis with any of these traits earn double boost XP in Cruise until Monday 00:00 UTC. A new 5 every Monday.">★ This week, 2x XP: ' + esc(tws.map(t => Perks.label(t)).join(" · ")) + "</span>";
     return h;
   }
   // On tall screens, place the home screen rocket in the gap between PLAY and the bottom buttons

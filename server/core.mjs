@@ -177,8 +177,10 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
     runLog: LOG_ON ? { package: LOG.package, object: LOG.object } : null, traitOfWeek: weeklyTrait(),
     yetiRanks: RANK_ON ? { network: "mainnet", package: RANK.package, object: RANK.object } : null, ranks: Perks.RANKS });
   const weeklyTrait = () => {
-    const week = Quests.weekNumber(now()), tw = Perks.traitOfWeek(week);
-    return { week, type: tw.type, value: tw.value, label: Perks.label(tw), endsAt: Quests.nextWeekAt(now()) };
+    const week = Quests.weekNumber(now()), list = Perks.traitsOfWeek(week);
+    // the first one stays in type/value/label for older pages
+    return { week, type: list[0].type, value: list[0].value, label: Perks.label(list[0]), endsAt: Quests.nextWeekAt(now()),
+      traits: list.map((t) => ({ type: t.type, value: t.value, label: Perks.label(t) })) };
   };
 
   // ---- runs (same calls the game has always made: start, fly, finish) ----
@@ -261,7 +263,7 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
   const edgeOf = (traits, rv, mode) => {
     if (rv < 3 || mode === "prize" || !traits) return {};
     const pk = Perks.perksOf(traits);
-    const xm = Perks.hasTrait(traits, Perks.traitOfWeek(Quests.weekNumber(now()))) ? 2 : 1;
+    const xm = Perks.weeklyMatch(traits, Perks.traitsOfWeek(Quests.weekNumber(now()))) ? 2 : 1;
     return { pk: pk.length ? pk : undefined, xm: xm === 2 ? 2 : undefined };
   };
   function replayPath(r, b) {

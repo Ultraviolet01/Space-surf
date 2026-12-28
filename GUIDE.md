@@ -73,7 +73,7 @@ The game is made for **Mystic Yeti** owners (an NFT collection): your own Yeti r
 - **Perks from its traits.** Your Yeti's fur and head gear each give it a small edge in Cruise. For example, a White or
   Ice Yeti starts every run with a shield, and a Yeti with headphones earns boost cards a bit faster.
   The Cup has no perks, so the prize race is fair for every Yeti.
-- **Trait of the week.** Every Monday one trait is picked. Yetis that have it earn **double boost XP** all week.
+- **Traits of the week.** Every Monday 5 traits are picked automatically. Yetis that have any of them earn **double boost XP** all week. The full schedule for December 2026 to June 2027 is in the [README](README.md#season-schedule-december-2026-to-june-2027).
 - **A rank for life.** Every run adds to your Yeti's distance flown, and it climbs from **Cadet** to **Pilot**, **Ace**,
   **Captain**, **Commander** and **Legend**. The rank is saved on Sui under the Yeti itself, so if you sell your Yeti,
   its rank goes with it. A high-rank Yeti is worth more.

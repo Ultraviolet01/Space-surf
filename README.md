@@ -7,7 +7,7 @@ six months of quests. Connect a **Sui wallet** and every finished run is stored 
 `arcade` Move contract on **Sui testnet**, which checks each run itself and keeps the public Ranks, pilot records,
 quests and 26 badges on-chain.
 
-**Your Yeti is the core.** Its Fur and Head Gear give it perks in Cruise, one trait each week earns double boost XP,
+**Your Yeti is the core.** Its Fur and Head Gear give it perks in Cruise, 5 traits each week earn double boost XP,
 and every Yeti earns a **lifetime rank (Cadet to Legend) kept on Sui mainnet under the NFT itself**, so the rank goes
 with the Yeti when it's sold.
 
@@ -112,9 +112,77 @@ from the NFT's on-chain attributes (`public/js/perks.js`). Each is a smaller ver
 
 The 54 one-of-ones get Frost Hull and Fast Learner. A trait missing from the table still gets a perk, always the same one.
 
-**Trait of the week.** Every Monday 00:00 UTC one trait is picked (it rotates through every Fur and Head Gear, and the
-one-of-ones). Yetis with it earn **2x boost XP** in Cruise all week, so more boost cards, and their runs carry a ★ on the
-weekly Ranks. `GET /api/config` gives the current one.
+**5 traits of the week, every Monday for the whole season.** Every Monday at 00:00 UTC, 5 traits become the traits of
+the week, automatically: no one has to set them. Yetis with **any** of the 5 earn **2x boost XP** in Cruise all week (so
+more boost cards), and their runs carry a ★ on the weekly Ranks. The schedule is fixed in `public/js/perks.js`
+(`traitsOfWeek`): it walks every Fur, every Head Gear and the one-of-ones in a set shuffled order, 5 a week, so all 43
+come round every ~9 weeks and each comes up about 3 times in the season. `GET /api/config` gives this week's 5.
+
+#### Season schedule: December 2026 to June 2027
+
+**December 2026**
+
+| Week of (Monday) | The 5 traits of the week (2x boost XP in Cruise) |
+|---|---|
+| 28 Dec | Gray Yin And Yang Bandana · Pink Fur · Crown · Blue Fur · Cowboy Hat |
+
+**January 2027**
+
+| Week of (Monday) | The 5 traits of the week (2x boost XP in Cruise) |
+|---|---|
+| 4 Jan | Blue Headband (SUI OG) · Cosmic Outline Fur · Mushrooms · White Fur · Cave Painting Fur |
+| 11 Jan | Headphones · Circuit Board Fur · Spinner Hat · One-of-one Yetis · Emerald Fur |
+| 18 Jan | Fishbowl · Gray Fur · Make Crypto Great Again Hat · Obito Mask · Tie Dye Fur |
+| 25 Jan | Storm Cloud · Beige Fur · Russian Toboggan · Hanya Mask · RGB Fur |
+
+**February 2027**
+
+| Week of (Monday) | The 5 traits of the week (2x boost XP in Cruise) |
+|---|---|
+| 1 Feb | Satallite Dish · Orange Fur · Lofi Plushie Hat · MF Doom Mask · Super Saiyan 4 Fur |
+| 8 Feb | Arrow Head · BAYC Gold Fur · Cheetah Bucket Hat · Tie Dye Bandana · Light Purple Fur |
+| 15 Feb | Viking Helmet · Water Fur · Snakeskin Bucket Hat · Red Yin And Yang Bandana · Fuscia Fur |
+| 22 Feb | Halo · Ice Fur · Lofi Bucket Hat · Gray Yin And Yang Bandana · Pink Fur |
+
+**March 2027**
+
+| Week of (Monday) | The 5 traits of the week (2x boost XP in Cruise) |
+|---|---|
+| 1 Mar | Crown · Blue Fur · Cowboy Hat · Blue Headband (SUI OG) · Cosmic Outline Fur |
+| 8 Mar | Mushrooms · White Fur · Cave Painting Fur · Headphones · Circuit Board Fur |
+| 15 Mar | Spinner Hat · One-of-one Yetis · Emerald Fur · Fishbowl · Gray Fur |
+| 22 Mar | Make Crypto Great Again Hat · Obito Mask · Tie Dye Fur · Storm Cloud · Beige Fur |
+| 29 Mar | Russian Toboggan · Hanya Mask · RGB Fur · Satallite Dish · Orange Fur |
+
+**April 2027**
+
+| Week of (Monday) | The 5 traits of the week (2x boost XP in Cruise) |
+|---|---|
+| 5 Apr | Lofi Plushie Hat · MF Doom Mask · Super Saiyan 4 Fur · Arrow Head · BAYC Gold Fur |
+| 12 Apr | Cheetah Bucket Hat · Tie Dye Bandana · Light Purple Fur · Viking Helmet · Water Fur |
+| 19 Apr | Snakeskin Bucket Hat · Red Yin And Yang Bandana · Fuscia Fur · Halo · Ice Fur |
+| 26 Apr | Lofi Bucket Hat · Gray Yin And Yang Bandana · Pink Fur · Crown · Blue Fur |
+
+**May 2027**
+
+| Week of (Monday) | The 5 traits of the week (2x boost XP in Cruise) |
+|---|---|
+| 3 May | Cowboy Hat · Blue Headband (SUI OG) · Cosmic Outline Fur · Mushrooms · White Fur |
+| 10 May | Cave Painting Fur · Headphones · Circuit Board Fur · Spinner Hat · One-of-one Yetis |
+| 17 May | Emerald Fur · Fishbowl · Gray Fur · Make Crypto Great Again Hat · Obito Mask |
+| 24 May | Tie Dye Fur · Storm Cloud · Beige Fur · Russian Toboggan · Hanya Mask |
+| 31 May | RGB Fur · Satallite Dish · Orange Fur · Lofi Plushie Hat · MF Doom Mask |
+
+**June 2027**
+
+| Week of (Monday) | The 5 traits of the week (2x boost XP in Cruise) |
+|---|---|
+| 7 Jun | Super Saiyan 4 Fur · Arrow Head · BAYC Gold Fur · Cheetah Bucket Hat · Tie Dye Bandana |
+| 14 Jun | Light Purple Fur · Viking Helmet · Water Fur · Snakeskin Bucket Hat · Red Yin And Yang Bandana |
+| 21 Jun | Fuscia Fur · Halo · Ice Fur · Lofi Bucket Hat · Gray Yin And Yang Bandana |
+| 28 Jun | Pink Fur · Crown · Blue Fur · Cowboy Hat · Blue Headband (SUI OG) |
+
+(Generated from the game's own code, `Perks.traitsOfWeek`, so this is exactly what the game and the referee use.)
 
 **Fair play.** The **Cup has no perks and no 2x XP**: every Yeti flies the LOFI prize race exactly the same. In Cruise
 the server decides a run's perks from the Yeti's traits as it reads them from Sui mainnet, and seals them in the signed

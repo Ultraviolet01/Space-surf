@@ -371,7 +371,9 @@ test("Yeti traits: perks in Cruise only, the trait of the week, and lifetime tot
   const Perks = (await import("node:module")).createRequire(import.meta.url)("../public/js/perks.js");
   const Quests = (await import("node:module")).createRequire(import.meta.url)("../public/js/quests.js");
   const t0 = 1_700_000_000_000;
-  const tw = Perks.traitOfWeek(Quests.weekNumber(t0));
+  const week5 = Perks.traitsOfWeek(Quests.weekNumber(t0));
+  assert.equal(week5.length, 5); assert.equal(new Set(week5.map((t) => t.type + t.value)).size, 5);   // 5 different traits a week
+  const tw = week5[3];   // having any of the 5 counts
   // Yeti #9 has this week's trait (2x boost XP); #8 is a one-of-one (Frost Hull + Fast Learner)
   const traits9 = tw.type === "Mystic Yeti" ? { "Mystic Yeti": "Galaxy Yeti" } : { Fur: "Tie Dye", "Head Gear": "Cowboy Hat", [tw.type]: tw.value };
   const held = new Map();
@@ -415,7 +417,7 @@ test("Yeti traits: perks in Cruise only, the trait of the week, and lifetime tot
 
   // The trait of the week is in the config
   const c = (await call("GET", "/api/config")).body.traitOfWeek;
-  assert.equal(c.type, tw.type); assert.equal(c.value, tw.value);
+  assert.deepEqual(c.traits.map((t) => t.value), week5.map((t) => t.value));
 });
 
 test("Mystic Yeti pilots: only the holder can fly a Yeti; LOFI tier shows on the Ranks", async () => {
