@@ -48,6 +48,29 @@ const created = (t, suffix) => {
 const pub = new Transaction();
 const [upgradeCap] = pub.publish({ modules: pkg.modules, dependencies: pkg.dependencies });
 pub.transferObjects([upgradeCap], owner);
+
+// Mainnet asks a publish to reserve a large gas budget (1.03 SUI in December 2026; what isn't used is refunded, the
+// real cost is a few cents), so the address must hold more than that. Asked first, by a simulation with a tiny budget.
+{
+  // the node names one floor at a time (any transaction's, then a publish's): ask again with each floor it names
+  let min = 0n;
+  for (let i = 0; i < 4; i++) {
+    const probe = new Transaction();
+    probe.setSender(me);
+    const [cap] = probe.publish({ modules: pkg.modules, dependencies: pkg.dependencies });
+    probe.transferObjects([cap], owner);
+    probe.setGasBudget(min || 1n);
+    const named = await client.core.simulateTransaction({ transaction: probe }).then(() => 0n, (e) => BigInt((/lower than min: (\d+)/.exec(e.message) || [0, 0])[1]));
+    if (named <= min) break;
+    min = named;
+  }
+  const have = BigInt(bal.balance.balance), need = min + 20_000_000n;   // and a little for the setup transaction
+  if (min) console.error(`publishing reserves at least ${Number(min) / 1e9} SUI of gas on ${network} (mostly refunded)`);
+  if (have < need) {
+    console.error(`${me} has ${Number(have) / 1e9} SUI: send it at least ${(Number(need - have) / 1e9).toFixed(3)} SUI more, then run this again. Nothing was published.`);
+    process.exit(1);
+  }
+}
 const t1 = await run(pub, "publish");
 const log = created(t1, "::run_log::RunLog");
 const adminCap = created(t1, "::run_log::AdminCap");

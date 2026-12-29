@@ -683,7 +683,9 @@ cd move-log && sui move build --dump-bytecode-as-base64 -e mainnet > ../runlog-m
 SUI_NETWORK=mainnet OWNER=0x<admin address> node scripts/deploy-runlog.mjs runlog-mainnet-pkg.json
 ```
 It ends with two dry runs on the new log (a referee-signed Cup record goes through; one signed for another log is
-refused) and prints `CUP_LOG_PACKAGE` and `CUP_LOG_OBJECT`: set them on Vercel and redeploy.
+refused) and prints `CUP_LOG_PACKAGE` and `CUP_LOG_OBJECT`: set them on Vercel and redeploy. Mainnet makes a publish
+reserve at least 1.03 SUI of gas (unused gas comes back), so the address needs over 1.05 SUI; the script checks
+that first and says how much to send.
 
 ## Deploy on Vercel
 1. Import the repo in Vercel. `vercel.json` already sets it up: no framework, no build, static files from `public/`,

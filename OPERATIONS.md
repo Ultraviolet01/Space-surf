@@ -95,6 +95,9 @@ referee address.
   `move-log/`). The script ends with two dry runs on the new log: a referee-signed Cup record goes through, one signed
   for another log is refused. Set `CUP_LOG_PACKAGE` and `CUP_LOG_OBJECT` on Vercel and redeploy; `/api/config` then
   shows `cupLog`, and How to play links to it. Do it before the Cup opens, so every Cup run is on mainnet.
+  Mainnet makes a publish reserve at least 1.03 SUI of gas (what isn't used comes back; ordinary transactions such as
+  a Cup record need far less), so the referee's mainnet address must hold over 1.05 SUI. The script checks this
+  first and says how much to send if it's short; nothing is published then.
 
 ### cup-prize: funding and paying the Cup
 The Cup takes entries only when the pool has a run fee and a sponsor deposit.
@@ -193,6 +196,10 @@ and Yeti roles (`…::yeti_rank::YetiRanks`) on mainnet, have the types the serv
 ```
 **Cup board from public records, live** (`node scripts/cup-board.mjs`): week 2973 has 0 Cup runs in the run log and 0
 paying players on mainnet, matching the server's 0 winners. (All 31 runs recorded so far are demo runs.)
+
+**The Cup's run log on mainnet isn't published yet:** the first try stopped before anything was sent, because the
+referee's mainnet address holds 1.001 SUI and a publish has to reserve 1.0301 SUI of gas. Until it's published (after
+the address gets about 0.05 SUI more), Cup runs would go to the testnet log; the Cup hasn't opened, so none has.
 
 **What this can't show yet:** a real payout. The Cup has never been funded (sponsor balance 0), so no LOFI has been
 deposited or paid on mainnet; funding and paying are covered by the contract's tests (`move-prize/tests`, 19 tests:
