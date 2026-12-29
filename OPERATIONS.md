@@ -129,13 +129,29 @@ If the Redis database were lost, this is where each part comes back from:
 
 Run against the real networks on the day this runbook was written.
 
-**Failure drills** (`npm test`, every push): Walrus down and back (3 runs recorded at once with their planned ids,
+**Failure drills** (`npm test`, every push; the browser test also drops the connection while a run is sent and checks it's kept on the device, sent again and counted once): Walrus down and back (3 runs recorded at once with their planned ids,
 files stored under the same ids after the outage, warn after 30 min, fail after 26 h); Sui down for the run log (set
 aside after 8 tries, listed with its error, recorded once by `/api/ops/retry`, not twice on a repeat); the database
 down (clear 503, the health check fails, the run sent again counts once) and dying half-way through a run (taken again
 after a minute, counted once; a different path or a rejected run stays refused); 40 runs on one board at once (all
 kept; the old code lost some with "too much contention"); slow and failing database calls (time limits, retries only
 where safe); a wrong network, a wrong object type and an empty gas wallet (`/api/health` fails with 503 and says which).
+
+**Production health, live** (`/api/health` on space-surf.vercel.app, also run by the
+[Live health workflow](https://github.com/Ultraviolet01/Space-surf/actions/runs/52494650590)), after running the
+daily job by hand with `node scripts/ops.mjs flush` (0 run records given up on, nothing waiting):
+```
+Space Surf health at 2026-12-29T09:48:58.156Z (https://space-surf.vercel.app): OK
+ ✓ database        ok      56 ms  Upstash Redis: wrote a key and read it back
+ ✓ walrus          ok     517 ms  Publisher up (485 ms); read back the latest Ranks snapshot, 654 bytes (51 ms)
+ ✓ walrus-uploads  ok      28 ms  No run files waiting to be stored
+ ✓ run-log         ok      30 ms  0 run(s) waiting to be recorded on Sui; 0 gave up after 8 tries
+ ✓ yeti-roles      ok      34 ms  0 Yeti(s) waiting for a role update on mainnet
+ ✓ sui-testnet     ok      53 ms  testnet (chain 69WiPg3D…), arcade, run log found; the referee (run log gas) has 0.863 SUI
+ ✓ sui-mainnet     ok      66 ms  mainnet (chain 4btiuiMP…), Cup prize pool, Yeti roles found; the referee (Yeti role gas) has 1.001 SUI
+ ✓ cup-prize       ok     135 ms  closed until the pool is funded (no sponsor deposit yet); paid out so far 0 LOFI
+ ✓ daily-jobs      ok      51 ms  the daily queue job ran 65 s ago; the weekly Ranks snapshot ran 33 h ago
+```
 
 **Walrus testnet, live** (`node scripts/ops.mjs walrus-drill`):
 ```
@@ -148,10 +164,9 @@ where safe); a wrong network, a wrong object type and an empty gas wallet (`/api
   ✓ health ping (publisher /status, aggregator reads the file) (497 ms): publisher 497 ms, aggregator 32 ms
 ```
 
-**Sui configuration, live:** testnet chain `69WiPg3D…`, mainnet chain `4btiuiMP…`; the arcade
-(`…::arcade::Arcade`) and run log (`…::run_log::RunLog`) on testnet, the prize pool (`…::prize::Pool<…::LOFI::LOFI>`)
-and Yeti roles (`…::yeti_rank::YetiRanks`) on mainnet, each with the type the server expects. Referee gas: 0.863 SUI
-on testnet, 1.001 SUI on mainnet.
+**Sui configuration, live:** the production check above confirms each fullnode's chain id and that the arcade
+(`…::arcade::Arcade`) and run log (`…::run_log::RunLog`) on testnet, and the prize pool (`…::prize::Pool<…::LOFI::LOFI>`)
+and Yeti roles (`…::yeti_rank::YetiRanks`) on mainnet, have the types the server expects.
 
 **Prize pool, live** (`node scripts/prize-check.mjs --admin <admin address>`, simulated on mainnet, nothing sent):
 ```
