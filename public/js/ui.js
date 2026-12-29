@@ -574,7 +574,7 @@
     $("playSub").textContent = locked ? "Mystic Yeti holders only" : closed ? (!P.enabled ? "coming soon" : P.waiting === "deposit" ? "awaiting prize deposit" : "closed") : !prize || !S.token ? "" : !ready ? "" : pay ? "paid run ready" : prizeFee() + " per run";
     if (prize && (S.token || closed || locked)) document.querySelector("#playBtn .play-label").textContent = S.buying ? "CHECK YOUR WALLET" : "ENTER CUP";
     const alt = $("altPlay");
-    alt.textContent = prize ? (S.token ? "Free practice run (not counted)" : "No wallet? Try a free Cup practice run")
+    alt.textContent = prize ? (S.token ? "Free practice run (no prize)" : "No wallet? Try a free Cup practice run")
       : S.token ? "" : S.guest ? "Playing as guest · connect a wallet to get ranked" : "No wallet? Play as guest";
     if (locked) alt.textContent = "";
     alt.style.display = alt.textContent ? "" : "none";
@@ -767,7 +767,7 @@
     const p = pilotInfo(S.pilot);
     const prize = S.runMode === "prize";
     setMsg((prize ? (S.cupPractice ? "CUP PRACTICE, " : "CUP RUN, ") : "READY, ") + p.name, [
-      prize ? [S.cupPractice ? "Same rules as the Cup: no streak lives, no quests. Free and not counted" : "The Cup: your best run this week counts for the LOFI prize. No streak lives, no quests", "good"]
+      prize ? [S.cupPractice ? "Same rules as the Cup: no streak lives, no quests. Free, recorded on Sui, not counted for the prize" : "The Cup: your best run this week counts for the LOFI prize. No streak lives, no quests", "good"]
         : "Best score on this device: " + readNum(BEST_KEY).toLocaleString() + " pts",
       S.bankLives ? ["Streak lives: " + S.bankLives + " banked. Used after your Stardust lives run out", "good"] : "",
       S.runStatus.text ? [S.runStatus.text, S.runStatus.kind] : "",
@@ -781,7 +781,7 @@
   async function requestSession() {
     S.runId = null;
     const req = ++S.sessionReq;
-    const unranked = S.runMode === "prize" && S.cupPractice ? "Cup practice: the Cup's rules, free, not counted"
+    const unranked = S.runMode === "prize" && S.cupPractice ? "Cup practice: the Cup's rules, free, not counted for the prize"
       : !S.token ? "Guest run: everything works, it just isn't ranked. Connect a Sui wallet to join the Ranks"
       : isDemo(S.pilot) ? "Showcase Yeti: a test flight, not on the Ranks"
       : !yetiNum(S.pilot) ? (S.yetis.length ? "Flying with Lofi: not ranked. Pick one of your Mystic Yetis to get on the Ranks"
@@ -894,7 +894,7 @@
     const run = S.runCounter;
     const live = () => run === S.runCounter && game.state === "dead";
     if (!S.activeRunId && !S.activeWait) {
-      goStatus([S.runMode === "prize" && S.cupPractice ? "Cup practice: not counted. Enter the Cup to play for the prize"
+      goStatus([S.runMode === "prize" && S.cupPractice ? "Cup practice: not counted for the prize. Enter the Cup to play for it"
         : !S.token ? "Guest run: not ranked. Connect a Sui wallet on the home screen to join the Ranks"
         : isDemo(S.pilot) ? "Showcase Yeti: test flights aren't ranked"
         : !yetiNum(S.pilot) ? (S.yetis.length ? "Flying with Lofi: not ranked. Pick one of your Yetis to get on the Ranks" : "Lofi run: not ranked. The Ranks are for Mystic Yeti holders")

@@ -49,8 +49,12 @@ flying their own Yeti; every step works without a wallet, and **every run you fl
    for Mystic Yeti holders: a connected wallet without one can't play.
 4. **Your Yeti matters**: the step lists **this week's 5 traits of the week** right on the tour card, and opens the
    page on trait perks, traits of the week (2x XP) and the 35 lifetime roles kept on Sui mainnet with the NFT.
-5. **Try the Cup**: a free practice run under the weekly LOFI Cup's rules (no perks, no streak lives, no quests), not counted.
-6. **See the Ranks** (Cruise and Cup weekly boards, ★ marks a trait of the week, all-time on Sui) and 7. **the prize** panel.
+5. **Try the Cup**: a free practice run under the weekly LOFI Cup's rules (no perks, no streak lives, no quests). Like
+   every run here it's **recorded on Sui and Walrus** (as a demo run, with the same game-over links); it just doesn't
+   count for the Cup's board or prize.
+6. **See the Ranks**: the Cruise and Cup weekly boards (★ marks a trait of the week) and the all-time board on Sui.
+7. **See the prize**: this week's LOFI prize and who's winning it. Until the prize pool gets its first sponsor deposit
+   it shows 0 LOFI and paid Cup entry is closed; the free practice run works either way.
 
 **Fair play in the Cup:** every Cup run is replayed, then checked for how the rocket moves. A run that moves like a
 program (top speed, dead stops) is marked **IN REVIEW** on the Cup board, and the week is paid only after the Cup

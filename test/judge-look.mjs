@@ -75,7 +75,9 @@ await page.keyboard.press("Space"); await page.waitForTimeout(1500);
 ok(await page.evaluate(() => document.body.classList.contains("flying")), "the Cup practice run takes off without a wallet");
 await page.evaluate(() => document.getElementById("pauseEnd").click());
 await toGameOver();
-ok(/Cup practice: not counted/.test(await page.$eval("#goRank", (e) => e.innerText)), "game over says the practice run isn't counted");
+ok(/Cup practice: not counted for the prize/.test(await page.$eval("#goRank", (e) => e.innerText)), "game over says the practice run isn't counted for the prize");
+await page.waitForFunction(() => /Recorded on Sui/.test(document.getElementById("goLog").textContent), null, { timeout: 20000 }).catch(() => {});
+ok(/Recorded on Sui/.test(await page.$eval("#goLog", (e) => e.innerText)), "and it's still recorded on Sui, with its link");
 await page.click("#endHomeBtn"); await page.waitForTimeout(500);
 await page.screenshot({ path: OUT + "/judge-home-cup.png" });
 // A phone (touch screen), straight from the judge link
