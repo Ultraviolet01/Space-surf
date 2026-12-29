@@ -163,6 +163,34 @@ ok(/PAST WEEKS/.test(arch) && /Smoke_/.test(arch) && /Snapshot/.test(arch), "Ran
 ok(/Smoke_/.test(await page.locator("#lbList").innerText() + await page.locator("#lbPodium").innerText()), "ranks lists the pilot");
 await page.click("#lbBack");
 
+// The connection drops just as a run is sent: the run is kept on this device, then sent again once the connection is
+// back, and counted once
+if (await page.locator("#gameOver.show").count()) await page.click("#againBtn");
+else { if (!(await page.locator("#menuPanel.show").count())) await page.goto("http://localhost:3199/?r=3", { waitUntil: "load" }); await page.waitForSelector("#playBtn"); await page.waitForTimeout(1500); await closeTour(); await page.click("#playBtn"); }
+await page.waitForTimeout(1200);
+if ((await flying()) !== "playing") { await page.keyboard.press("Space"); await page.waitForTimeout(1500); }
+ok((await flying()) === "playing", "second run is playing");
+let dropped = 0;
+await page.route("**/api/run/finish", (r) => { dropped++; return r.abort("internetdisconnected"); });
+const t1 = Date.now();
+while (Date.now() - t1 < 70000 && (await flying()) === "playing") { await page.mouse.move(640 + Math.sin(Date.now() / 210) * 330, 360 + Math.cos(Date.now() / 170) * 220); await page.waitForTimeout(200); }
+await page.waitForSelector("#hsScreen.show, #gameOver.show", { timeout: 15000 });
+if (await page.locator("#hsScreen.show").count()) { await page.waitForSelector("#hsScreen.ready", { timeout: 8000 }); await page.keyboard.press("Space"); }
+await page.waitForSelector("#gameOver.show", { timeout: 8000 });
+await page.waitForFunction(() => /kept on this device/.test(document.getElementById("goRank").textContent), null, { timeout: 10000 }).catch(() => {});
+const keptLine = (await page.locator("#goRank").innerText()).replace(/\n/g, " ");
+const kept = await page.evaluate(() => JSON.parse(localStorage.getItem("skimlarkUnsent") || "[]").length);
+ok(dropped >= 1 && kept === 1 && /kept on this device/.test(keptLine), "connection lost while sending a run: it's kept on this device (" + keptLine + ")");
+ok(!/Recorded on Sui/.test(await page.locator("#goLog").innerText()), "the unsent run's card doesn't show the last run's Sui links");
+await shot("07d-run-kept");
+await page.unroute("**/api/run/finish");
+await page.evaluate(() => window.dispatchEvent(new Event("online")));
+await page.waitForFunction(() => !localStorage.getItem("skimlarkUnsent"), null, { timeout: 15000 }).catch(() => {});
+const chip = await page.locator("#pilotChipText").innerText().catch(() => "");
+ok(!(await page.evaluate(() => localStorage.getItem("skimlarkUnsent"))) && /your last run arrived/.test(chip), "back online, the kept run is sent by itself: " + chip);
+for (let i = 0; i < 40 && logged.length < 2; i++) await page.waitForTimeout(250);
+ok(logged.length === 2, "the kept run was counted and recorded once (" + logged.length + " runs on the run log)");
+
 // A connected wallet with no Mystic Yeti: Space Surf is for holders, so PLAY is faded and can't be pressed, in Cruise and the Cup
 yetiHolder.address = "nobody"; await page.reload({ waitUntil: "load" }); await page.waitForTimeout(2500);
 ok(await page.locator("#tourCard.show").count() === 1, "a wallet with no Yeti gets the tour too");

@@ -170,7 +170,11 @@ test("the replay referee: a run is flown again from its seed and path; forged ru
   assert.equal(ok.body.status, "validated");
   assert.equal(ok.body.meters, flown.result.meters); assert.equal(ok.body.nearMisses, flown.result.nearMisses);
   assert.equal(ok.body.rank, 1);
-  assert.equal((await call("POST", "/api/run/finish", { runId: s1.runId, path: flown.path }, me.token)).status, 409);   // only once
+  // only once: the same run sent again (its answer lost) gets the same answer, without counting twice; anything else is refused
+  const again = await call("POST", "/api/run/finish", { runId: s1.runId, path: flown.path, meters: 99_999, nearMisses: 500 }, me.token);
+  assert.equal(again.status, 200); assert.equal(again.body.resent, true); assert.equal(again.body.points, ok.body.points); assert.equal(again.body.rank, 1);
+  assert.equal((await call("GET", "/api/leaderboard")).body.entries.length, 1);
+  assert.equal((await call("POST", "/api/run/finish", { runId: s1.runId, path: fly(s1.seed, { meters: 300 }).path }, me.token)).status, 409);
 
   // a path from another run's world doesn't fit this one: it crashes early and the rest doesn't count
   const { body: s2 } = await call("POST", "/api/run/start", { pilot: "rookie", rules: 2 }, me.token);

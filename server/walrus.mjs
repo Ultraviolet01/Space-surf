@@ -32,6 +32,21 @@ export function walrus({ publisher, aggregator, epochs = 5, token = "", fetchImp
       } finally { clearTimeout(timer); }
     },
     url: (blobId) => (agg && blobId ? agg + "/v1/blobs/" + blobId : null),
+    // For the health check: is the publisher up, and can the aggregator hand back a stored blob (or, with none to
+    // read, is it up)? Stores nothing. -> { publisher: { ok, status, ms } | null, aggregator: { ok, status, ms, bytes } | null }
+    async ping(blobId, { timeoutMs: t = 8000 } = {}) {
+      const get = async (url) => {
+        const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), t), t0 = Date.now();
+        try {
+          const res = await fetchImpl(url, { signal: ctl.signal });
+          const bytes = (await res.arrayBuffer().catch(() => new ArrayBuffer(0))).byteLength;
+          return { ok: res.ok, status: res.status, ms: Date.now() - t0, bytes };
+        } catch (e) { return { ok: false, status: 0, ms: Date.now() - t0, error: e.name === "AbortError" ? "no answer in " + t / 1000 + " s" : e.message }; }
+        finally { clearTimeout(timer); }
+      };
+      const [p, a] = await Promise.all([pub ? get(pub + "/status") : null, agg ? get(blobId ? agg + "/v1/blobs/" + blobId : agg + "/status") : null]);
+      return { publisher: p, aggregator: a && { ...a, read: blobId || null } };
+    },
     // The blob id these bytes will get, worked out here without storing anything (a Walrus blob id comes from its
     // content, encoded across the network's shards). Lets a run be recorded on Sui at once, its file uploaded alongside.
     idOf: pub ? (bytes) => blobIdOf(bytes, shards) : null,

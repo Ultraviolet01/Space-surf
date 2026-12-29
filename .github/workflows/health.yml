@@ -1,0 +1,23 @@
+name: Live health
+
+# Every 6 hours: the live game's own health checks (/api/health: database, Walrus, Sui testnet and mainnet, prize pool,
+# queues, daily jobs). The run fails when a check fails, and GitHub emails the repository owner. Warnings show as
+# annotations on the run. OPERATIONS.md says what to do for each check.
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  health:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Live health checks
+        run: node scripts/ops.mjs health --site https://space-surf.vercel.app --summary "$GITHUB_STEP_SUMMARY"

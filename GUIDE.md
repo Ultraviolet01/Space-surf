@@ -110,6 +110,10 @@ flowchart LR
 4. **Anyone can double-check.** After a run, the game shows links to its record. Anyone can download it and
    replay it themselves.
 
+**If your connection drops at the end of a run.** The game keeps the run on your device and sends it again by
+itself (when the connection is back, or the next time you open the game, for up to 2 hours). A run sent twice is
+counted once.
+
 So the leaderboard only shows runs that really happened.
 
 ---

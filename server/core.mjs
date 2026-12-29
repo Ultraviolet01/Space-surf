@@ -18,6 +18,7 @@ const DAY_S = 86_400;
 import { lofi as makeLofi, YETI_IMAGE } from "./lofi.mjs";
 import { prizePool as makePrize, splitPrize, formatUnits, LOFI_COIN, LOFI_DECIMALS } from "./prize.mjs";
 import { botCheck, trace as pathTrace } from "./botcheck.mjs";
+import { check, chainCheck, worst, ago, QUEUE, CRON } from "./health.mjs";
 
 // The game's own distance maths (the same file the browser runs), so the server and the game always agree
 const maxMeters = (seconds) => Traits.maxPossibleMeters(seconds) + 5;
@@ -40,7 +41,7 @@ const PILOTS = ["rocket"];
 const YETI_RE = /^yeti([1-9][0-9]{0,4})$/;
 
 // newSeed: each run's world. Random in the game; tests pass a fixed sequence, so their runs are the same every time.
-export function createApp({ store, secret, now = Date.now, env = process.env, walrus = null, sui = undefined, lofi = undefined, prize = undefined, fetchImpl = (...a) => fetch(...a), replay = Sim.replay, recorder = undefined, yetiRanks = undefined,
+export function createApp({ store, secret, now = Date.now, env = process.env, walrus = null, sui = undefined, lofi = undefined, prize = undefined, fetchImpl = (...a) => fetch(...a), replay = Sim.replay, recorder = undefined, yetiRanks = undefined, mainnet = undefined,
   newSeed = () => crypto.randomBytes(16).toString("hex"), defer = (p) => { p.catch((e) => console.error("background", e.message)); } }) {
   if (!secret) throw new Error("SESSION_SECRET is required");
   // Sui settings: the network players sign in on, and the arcade contract that keeps the on-chain Ranks
@@ -68,7 +69,7 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
   // Lofi the Yeti holdings (Mystic Yetis and LOFI) are read from Sui mainnet, whatever network the game runs on
   let lofiP = lofi === undefined ? null : Promise.resolve(lofi);
   // mainnet client for zkLogin review signatures (tests that pass their own `sui` get that instead: no network)
-  let mainP = sui === undefined ? null : Promise.resolve(sui);
+  let mainP = mainnet !== undefined ? Promise.resolve(mainnet) : sui === undefined ? null : Promise.resolve(sui);
   const getMainnet = () => (mainP ||= suiClient("mainnet", env.SUI_MAINNET_RPC || ""));
   const getLofi = () => (lofiP ||= suiClient("mainnet", env.SUI_MAINNET_RPC || "").then((c) => (c ? makeLofi({ client: c }) : null)));
   // The weekly LOFI prize pool, a separate contract on Sui mainnet (move-prize/). Off until PRIZE_PACKAGE and PRIZE_POOL are set.
@@ -118,7 +119,22 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
   // Keys that only matter for a while get an expiry, so the database doesn't grow with every run forever
   const expire = (key, seconds) => (store.expire ? store.expire(key, seconds).catch((e) => console.error("expire", e.message)) : null);
   // "This run was already submitted": needed only while its run token is still valid
-  const claimRun = async (runKey) => { if (!(await store.create(runKey, 1))) return false; await expire(runKey, RUN_TTL / 1000 + 3600); return true; };
+  // A claim starts "working" and turns "kept" just before the first write that can't be repeated (quests, Yeti totals).
+  // A try that died before that (the database or the server instance gone mid-way) leaves a "working" claim: after
+  // CLAIM_LEASE the run can be taken again, so the game's next send counts it. Returns the claim, or null if it's taken.
+  const CLAIM_LEASE = 60_000;
+  const claimRun = async (runKey) => {
+    const me = { s: "working", at: now(), by: crypto.randomUUID() };
+    if (await store.create(runKey, me)) { await expire(runKey, RUN_TTL / 1000 + 3600); return me; }
+    const v = await mutate(store, runKey, (c) => (c && c.s === "working" && now() - c.at > CLAIM_LEASE ? me : undefined), null);
+    if (v && v.by === me.by) return me;
+    if (v && v.s === "working") throw new HttpError(503, "This run is still being saved. Try again in a minute.");
+    return null;
+  };
+  const keepClaim = async (runKey, claim) => {
+    const v = await mutate(store, runKey, (c) => (c && c.by === claim.by && c.s === "working" ? { ...c, s: "kept" } : undefined), null);
+    if (!v || v.by !== claim.by) throw new HttpError(409, "This run was already submitted");
+  };
   // Weekly Ranks, one per mode (weeks start Monday 00:00 UTC)
   const weekKey = (mode, w) => (mode === "prize" ? "wprize/" : "wfree/") + w;
   const WEEK_GRACE = 15 * 60_000;   // a run paid just before Monday 00:00 UTC still counts for the week it was paid in
@@ -354,8 +370,10 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
   }
   async function finishDemo(b, r) {
     const runKey = "done/" + crypto.createHash("sha256").update(b.runId).digest("hex").slice(0, 32);
-    if (!(await claimRun(runKey))) throw new HttpError(409, "This run was already submitted");
+    const claim = await claimRun(runKey);
+    if (!claim) throw new HttpError(409, "This run was already submitted");
     const flown = replayPath(r, b);
+    await keepClaim(runKey, claim);
     if (flown.reason) return { status: "rejected", mode: "demo", reason: flown.reason, meters: 0 };
     const { rp, path } = flown;
     rp.seed = r.sd;
@@ -376,10 +394,23 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
     if (!r) throw new HttpError(404, "Run session not found or expired");
     if (r.id !== id) throw new HttpError(403, "This run belongs to another pilot");
     const runKey = "done/" + crypto.createHash("sha256").update(runId).digest("hex").slice(0, 32);
-    if (!(await claimRun(runKey))) throw new HttpError(409, "This run was already submitted");
+    // The game sends a run again when its first answer was lost (a dropped connection, the server busy): the same
+    // run with the same path gets the same answer, once counted. Anything else for a run already in is refused.
+    const sent = crypto.createHash("sha256").update(String(b.path || "") + "|" + String(b.z || "")).digest("hex").slice(0, 32);
+    const prev = (await store.read("result/" + runKey.slice(5))).value;
+    if (prev && prev.id === id && prev.sent === sent) return { ...prev.out, resent: true };
+    const claim = await claimRun(runKey);
+    if (!claim) throw new HttpError(409, "This run was already submitted");
+    const out = await settleRun(id, r, b, runKey, claim);
+    await store.put("result/" + runKey.slice(5), { id, sent, out }).then(() => expire("result/" + runKey.slice(5), RUN_TTL / 1000 + 3600))
+      .catch((e) => console.error("result", e.message));
+    return out;
+  }
+  // A claimed run: replayed, then kept (everything before keepClaim can be done again safely)
+  async function settleRun(id, r, b, runKey, claim) {
     const reject = (reason) => ({ status: "rejected", reason, meters: 0 });
     const flown = replayPath(r, b);
-    if (flown.reason) return reject(flown.reason);
+    if (flown.reason) { await keepClaim(runKey, claim); return reject(flown.reason); }   // refused for good: never taken again
     const { rp, path } = flown;
     const meters = rp.meters, durationMs = rp.durationMs;
     if (Number.isInteger(b.meters) && b.meters !== meters) console.warn("replay", id.slice(0, 10), "game said", b.meters, "m, replay", meters, "m");
@@ -394,6 +425,7 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
     rp.seed = r.sd;
     const onchain = await keepRun(fullRecord(runHex, { player: id, mode: r.m === "prize" ? "prize" : "free", week: r.m === "prize" ? r.w : Quests.weekNumber(now()),
       name, ship: r.p, yo: r.yo, points, rp, path, bk: r.bk }));
+    await keepClaim(runKey, claim);
     const yetiLife = r.yo ? await bumpYeti(r.yo, rp).catch((e) => { console.error("yeti rank", e.message); return null; }) : null;
     if (r.m === "prize") {
       // Cup runs get a bot check: a flagged run still counts, but its prize waits for the Cup admin's review
@@ -451,7 +483,8 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
   // (the game-over card never waits for Walrus or Sui). Returns what the game shows about it.
   async function keepRun(full) {
     if (!LOG_ON && !ON_CHAIN) return null;
-    await store.put("log/" + full.runId, { full, blobId: null, digest: null, tries: 0 });
+    // create, not put: a run sent again never resets a record that's already queued or on Sui
+    if (!(await store.create("log/" + full.runId, { full, blobId: null, digest: null, tries: 0 }))) return LOG_ON ? { run: full.runId, state: "queued" } : null;
     if (!LOG_ON) { await expire("log/" + full.runId, 7 * DAY_S); return null; }
     await mutate(store, "logq", (q) => [...q, full.runId].slice(-5000), []);
     defer(flushLog());
@@ -552,7 +585,10 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
         recorded += [...done.values()].length;
         // Off the queue: recorded runs, and runs that failed 8 times (kept, with their error, for a look by hand)
         const drop = new Set([...done.keys()]);
-        for (const b of batch) if (!done.has(b.runHex) && (b.e.tries || 0) + 1 >= 8) drop.add(b.runHex);
+        const failed = batch.filter((b) => !done.has(b.runHex) && (b.e.tries || 0) + 1 >= 8).map((b) => b.runHex);
+        failed.forEach((x) => drop.add(x));
+        // listed for GET /api/health and POST /api/ops/retry, which sends them again (say once the referee has gas again)
+        if (failed.length) await mutate(store, "logfailed", (v) => [...v.filter((x) => !failed.includes(x)), ...failed].slice(-1000), []);
         for (const runHex of q.slice(0, 10)) if (!batch.find((b) => b.runHex === runHex)) drop.add(runHex);   // gone or already done
         await mutate(store, "logq", (v) => v.filter((x) => !drop.has(x)), []);
         if (!done.size) break;
@@ -652,12 +688,165 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
   };
   async function cronFlush(req) {
     if (!cronOk(req)) throw new HttpError(401, "Not allowed");
+    return queueWork();
+  }
+  async function queueWork() {
     const r = await flushLog();
     const ranks = await flushRanks();
     // and store any run file that is still waiting (its blob id is on Sui already)
     let uploaded = 0;
     for (const runHex of ((await store.read("upq")).value || []).slice(0, 20)) if (await uploadRun(runHex)) uploaded++;
+    await mutate(store, "ops/cron", (v) => ({ ...v, flushAt: now() }), {});   // for the health check: the daily job ran
     return { ...r, uploaded, yetiRanks: ranks };
+  }
+
+  // ---- operations: live health of every outside service, and recovery ----
+  // GET /api/health: one line per check (ok, warn, fail or off) and the worst of them; 503 when one fails, so an uptime
+  // monitor can watch this URL. Answers are reused for a minute (the database check writes one small key).
+  let healthLast = null;
+  let refAddr = null;
+  const refereeAddress = async () => {
+    if (refAddr) return refAddr;
+    const { Ed25519PublicKey } = await import("@mysten/sui/keypairs/ed25519");
+    return (refAddr = new Ed25519PublicKey(Buffer.from(referee.publicHex, "hex")).toSuiAddress());
+  };
+  async function health(req) {
+    const fresh = new URL(req.url).searchParams.get("fresh") === "1" && cronOk(req);
+    if (fresh || !healthLast || now() - healthLast.at > 60_000 || Date.now() - healthLast.real > 60_000) {
+      healthLast = { at: now(), real: Date.now(), p: runHealth() };
+      healthLast.p.catch(() => { healthLast = null; });
+    }
+    const out = await healthLast.p;
+    return json(out, out.status === "fail" ? 503 : 200);
+  }
+  async function runHealth() {
+    const t = (name, fn, ms) => check(name, fn, { timeoutMs: ms || 8000 });
+    const readList = async (key) => (await store.read(key)).value || [];
+    const checks = await Promise.all([
+      t("database", async () => {
+        const n = crypto.randomUUID();
+        await store.put("ops/probe", { n, at: now() });
+        const back = (await store.read("ops/probe")).value;
+        await expire("ops/probe", DAY_S);
+        if (!back || back.n !== n) return { status: "fail", detail: "Wrote a probe key but read back something else" };
+        return { status: "ok", detail: (store.kind === "redis" ? "Upstash Redis" : "The database") + ": wrote a key and read it back" };
+      }),
+      t("walrus", async () => {
+        if (!store_.enabled) return { status: "off", detail: "No Walrus publisher is set" };
+        if (!store_.ping) return { status: "off", detail: "This Walrus client can't be checked" };
+        const snap = (await readList("snapshots"))[0];
+        const p = await store_.ping(snap && snap.blobId);
+        const bad = [];
+        if (p.publisher && !p.publisher.ok) bad.push("the publisher (uploads) doesn't answer: " + (p.publisher.error || "HTTP " + p.publisher.status));
+        if (p.aggregator && !p.aggregator.ok) bad.push((p.aggregator.read ? "the aggregator can't hand back the latest Ranks snapshot (" + snap.day + ")" : "the aggregator (downloads) doesn't answer") +
+          ": " + (p.aggregator.error || "HTTP " + p.aggregator.status));
+        if (bad.length) return { status: "fail", detail: bad.join("; ") };
+        return { status: "ok", detail: "Publisher up (" + p.publisher.ms + " ms); " + (p.aggregator ? (p.aggregator.read ? "read back the latest Ranks snapshot, " + p.aggregator.bytes + " bytes" : "aggregator up") + " (" + p.aggregator.ms + " ms)" : "no aggregator set") };
+      }, 12000),
+      t("walrus-uploads", async () => {
+        if (!store_.enabled) return { status: "off", detail: "No Walrus publisher is set" };
+        const q = await readList("upq");
+        if (!q.length) return { status: "ok", detail: "No run files waiting to be stored", waiting: 0 };
+        const e = (await store.read("log/" + q[0])).value;
+        const age = e ? Math.max(0, now() - (e.recordedAt || (e.full && e.full.finishedMs) || now())) : 0;
+        return { status: age > QUEUE.failMs ? "fail" : age > QUEUE.warnMs ? "warn" : "ok", waiting: q.length, oldestMs: age,
+          detail: q.length + " run file(s) waiting to be stored on Walrus, the oldest for " + ago(age) + " (retried by the daily job and whenever the game asks about the run)" };
+      }),
+      t("run-log", async () => {
+        if (!LOG_ON) return { status: "off", detail: "The run log is off (RUNLOG_PACKAGE, RUNLOG_OBJECT, REFEREE_SEED)" };
+        const [q, failed] = await Promise.all([readList("logq"), readList("logfailed")]);
+        let age = 0;
+        if (q.length) { const e = (await store.read("log/" + q[0])).value; age = e && e.full ? Math.max(0, now() - e.full.finishedMs) : 0; }
+        const status = age > QUEUE.failMs ? "fail" : failed.length || age > QUEUE.warnMs ? "warn" : "ok";
+        return { status, waiting: q.length, failed: failed.length, oldestMs: age,
+          detail: q.length + " run(s) waiting to be recorded on Sui" + (q.length ? ", the oldest for " + ago(age) : "") + "; " + failed.length +
+            " gave up after 8 tries" + (failed.length ? " (POST /api/ops/retry sends them again)" : "") };
+      }),
+      t("yeti-roles", async () => {
+        if (!RANK_ON) return { status: "off", detail: "Yeti roles on mainnet are off (RANK_PACKAGE, RANK_OBJECT)" };
+        const q = await readList("rankq");
+        return { status: q.length > 50 ? "warn" : "ok", waiting: q.length,
+          detail: q.length + " Yeti(s) waiting for a role update on mainnet (rank-ups go at once, the rest with the daily job, 50 at a time)" };
+      }),
+      t("sui-" + NETWORK, async () => {
+        const c = await getClient();
+        if (!c) return { status: "off", detail: "No Sui client" };
+        const objects = [];
+        if (ON_CHAIN) objects.push({ label: "arcade", id: ARCADE, type: PACKAGE + "::arcade::Arcade" });
+        if (LOG_ON) objects.push({ label: "run log", id: LOG.object, type: LOG.package + "::run_log::RunLog" });
+        return chainCheck(c, NETWORK, objects, LOG_ON ? { label: "the referee (run log gas)", address: await refereeAddress() } : null);
+      }, 10000),
+      t("sui-mainnet", async () => {
+        const objects = [];
+        if (PRIZE.package && PRIZE.pool) objects.push({ label: "Cup prize pool", id: PRIZE.pool, type: PRIZE.package + "::prize::Pool<" + PRIZE.coin + ">" });
+        if (RANK_ON) objects.push({ label: "Yeti roles", id: RANK.object, type: RANK.package + "::yeti_rank::YetiRanks" });
+        if (!objects.length) return { status: "off", detail: "Nothing on mainnet is set up" };
+        const c = await getMainnet();
+        if (!c) return { status: "off", detail: "No Sui mainnet client" };
+        return chainCheck(c, "mainnet", objects, RANK_ON ? { label: "the referee (Yeti role gas)", address: await refereeAddress() } : null);
+      }, 10000),
+      t("cup-prize", async () => {
+        const pz = await getPrize();
+        if (!pz) return { status: "off", detail: "The Cup's prize pool isn't set up (PRIZE_PACKAGE, PRIZE_POOL)" };
+        const w = Quests.weekNumber(now()), f = (v) => formatUnits(v, PRIZE.decimals) + " " + PRIZE.symbol;
+        const st = await pz.state(w, { fresh: true });
+        const notes = [BigInt(st.runFee) <= 0n ? "closed: no run fee set" : BigInt(st.sponsor) <= 0n ? "closed until the pool is funded (no sponsor deposit yet)"
+          : "open: run fee " + f(st.runFee) + ", sponsor balance " + f(st.sponsor)], warns = [];
+        notes.push("paid out so far " + f(st.totalPaid));
+        for (const pw of [w - 1, w - 2]) {
+          if (pw < 0 || now() <= cupFinalAt(pw)) continue;
+          const ps = await pz.state(pw);
+          const board = (await store.read(weekKey("prize", pw))).value || [];
+          if (!ps.paid && (board.length || ps.players.length)) warns.push("week " + pw + " has ended and isn't paid yet (" + board.length + " pilot(s) on its board): pay it on /prize.html");
+        }
+        for (const rw of [w, w - 1]) {
+          const rv = await cupReview(rw), board = (await store.read(weekKey("prize", rw))).value || [];
+          const pending = board.filter((e) => reviewOf(rv, e) === "pending").length;
+          if (pending) warns.push(pending + " bot-flagged Cup run(s) in week " + rw + " wait for review on /prize.html");
+        }
+        return { status: warns.length ? "warn" : "ok", detail: [...notes, ...warns].join("; "), week: w, sponsor: String(st.sponsor), runFee: String(st.runFee), totalPaid: String(st.totalPaid) };
+      }, 12000),
+      t("daily-jobs", async () => {
+        const c = (await store.read("ops/cron")).value || {}, warns = [], notes = [];
+        if (LOG_ON || RANK_ON) {
+          if (!c.flushAt) warns.push("the daily queue job hasn't run yet");
+          else (now() - c.flushAt > CRON.flushMs ? warns : notes).push("the daily queue job ran " + ago(now() - c.flushAt) + " ago");
+        }
+        if (store_.enabled) {
+          const snap = (await readList("snapshots"))[0], at = snap ? Date.parse(snap.takenAt) : 0;
+          if (!at) warns.push("no weekly Ranks snapshot yet");
+          else (now() - at > CRON.snapshotMs ? warns : notes).push("the weekly Ranks snapshot ran " + ago(now() - at) + " ago");
+        }
+        return { status: warns.length ? "warn" : notes.length ? "ok" : "off", detail: [...warns, ...notes].join("; ") || "No daily jobs are needed" };
+      }),
+    ]);
+    return { status: worst(checks), checkedAt: new Date(now()).toISOString(), game: "space-surf", network: NETWORK, checks };
+  }
+  // GET /api/ops/failed (cron secret): run records the run log gave up on, with their last error
+  async function opsFailed(req) {
+    if (!cronOk(req)) throw new HttpError(401, "Not allowed");
+    const failed = (await store.read("logfailed")).value || [];
+    const runs = await Promise.all(failed.slice(-100).map(async (run) => {
+      const e = (await store.read("log/" + run)).value;
+      return e ? { run, player: e.full && e.full.player, mode: e.full && e.full.mode, points: e.full && e.full.points, tries: e.tries || 0, error: e.error || null, recorded: !!e.digest } : { run, gone: true };
+    }));
+    return { count: failed.length, runs };
+  }
+  // POST /api/ops/retry (cron secret): puts those runs back on the queue with a fresh 8 tries, then runs the queue job
+  // (run log, Walrus uploads, Yeti roles) at once. Safe to repeat: a run the log already has is never recorded twice.
+  async function opsRetry(req) {
+    if (!cronOk(req)) throw new HttpError(401, "Not allowed");
+    const failed = (await store.read("logfailed")).value || [];
+    let requeued = 0;
+    for (const run of failed) {
+      const e = (await store.read("log/" + run)).value;
+      if (!e || e.digest) continue;
+      await mutate(store, "log/" + run, (v) => ({ ...v, tries: 0, retriedAt: now() }), e);
+      requeued++;
+    }
+    await mutate(store, "logq", (q) => [...q, ...failed.filter((x) => !q.includes(x))].slice(-5000), []);
+    await mutate(store, "logfailed", (v) => v.filter((x) => !failed.includes(x)), []);
+    return { requeued, ...(await queueWork()) };
   }
 
   // Puts a run on a weekly board if it beats the pilot's best there; returns the board
@@ -763,6 +952,7 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
       const item = { day, takenAt: doc.takenAt, blobId, source: board.source, count: board.entries.length,
         top: board.entries.slice(0, 3).map((e) => ({ name: e.name, points: e.points })) };
       await mutate(store, "snapshots", (list) => [item, ...list.filter((x) => x.day !== day)].slice(0, 104), []);
+      await mutate(store, "ops/cron", (v) => ({ ...v, snapshotAt: now() }), {});
       await store.put(lock, "done");
       return { status: "stored", ...item, url: store_.url(blobId) };
     } catch (e) {
@@ -972,6 +1162,9 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
     "GET /api/prize/week": prizeWeek,
     "POST /api/prize/review": reviewRun,
     "GET /api/prize/trace": runTrace,
+    "GET /api/health": health,
+    "GET /api/ops/failed": opsFailed,
+    "POST /api/ops/retry": opsRetry,
   };
 
   async function handle(req) {
@@ -981,6 +1174,8 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
     try { const out = await fn(req); return out instanceof Response ? out : json(out); }
     catch (e) {
       if (e instanceof HttpError) return json({ error: e.message }, e.status);
+      // the database not answering: a clear "try again", never a 500 (nothing half-done is kept, see finishRun)
+      if (e && e.name === "StoreError") { console.error("store", e.message); return json({ error: "The game's database isn't answering right now. Try again in a minute." }, 503); }
       console.error(e);
       return json({ error: "Something went wrong" }, 500);
     }

@@ -11,30 +11,30 @@
 <meta property="og:image" content="logo-512.png">
 <!-- Start downloading three.js and every game script at once (they still run in order, below) -->
 <link rel="preconnect" href="https://cdnjs.cloudflare.com">
-<link rel="preload" as="script" href="vendor/three.min.js?v=20261228g">
-<link rel="preload" as="script" href="js/config.js?v=20261228g">
-<link rel="preload" as="script" href="js/traits.js?v=20261228g">
-<link rel="preload" as="script" href="js/sim.js?v=20261228g">
-<link rel="preload" as="script" href="js/quests.js?v=20261228g">
-<link rel="preload" as="script" href="js/demo.js?v=20261228g">
-<link rel="preload" as="script" href="js/audio.js?v=20261228g">
-<link rel="preload" as="script" href="js/art.js?v=20261228g">
-<link rel="preload" as="script" href="js/yeti-art.js?v=20261228g">
-<link rel="preload" as="script" href="js/showcase.js?v=20261228g">
-<link rel="preload" as="script" href="js/perks.js?v=20261228g">
-<link rel="preload" as="script" href="js/looks.js?v=20261228g">
-<link rel="preload" as="script" href="js/card.js?v=20261228g">
-<link rel="preload" as="script" href="js/scenery.js?v=20261228g">
-<link rel="preload" as="script" href="js/pickups.js?v=20261228g">
-<link rel="preload" as="script" href="js/boosts.js?v=20261228g">
-<link rel="preload" as="script" href="js/game.js?v=20261228g">
-<link rel="preload" as="script" href="js/wallet.js?v=20261228g">
-<link rel="preload" as="script" href="js/ui.js?v=20261228g">
+<link rel="preload" as="script" href="vendor/three.min.js?v=20261229a">
+<link rel="preload" as="script" href="js/config.js?v=20261229a">
+<link rel="preload" as="script" href="js/traits.js?v=20261229a">
+<link rel="preload" as="script" href="js/sim.js?v=20261229a">
+<link rel="preload" as="script" href="js/quests.js?v=20261229a">
+<link rel="preload" as="script" href="js/demo.js?v=20261229a">
+<link rel="preload" as="script" href="js/audio.js?v=20261229a">
+<link rel="preload" as="script" href="js/art.js?v=20261229a">
+<link rel="preload" as="script" href="js/yeti-art.js?v=20261229a">
+<link rel="preload" as="script" href="js/showcase.js?v=20261229a">
+<link rel="preload" as="script" href="js/perks.js?v=20261229a">
+<link rel="preload" as="script" href="js/looks.js?v=20261229a">
+<link rel="preload" as="script" href="js/card.js?v=20261229a">
+<link rel="preload" as="script" href="js/scenery.js?v=20261229a">
+<link rel="preload" as="script" href="js/pickups.js?v=20261229a">
+<link rel="preload" as="script" href="js/boosts.js?v=20261229a">
+<link rel="preload" as="script" href="js/game.js?v=20261229a">
+<link rel="preload" as="script" href="js/wallet.js?v=20261229a">
+<link rel="preload" as="script" href="js/ui.js?v=20261229a">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&family=Chakra+Petch:wght@500;600;700&display=swap" media="print" onload="this.media='all'">
 <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&family=Chakra+Petch:wght@500;600;700&display=swap"></noscript>
-<link rel="stylesheet" href="css/style.css?v=20261228g">
+<link rel="stylesheet" href="css/style.css?v=20261229a">
 </head>
 <body>
 <!-- In-game HUD -->
@@ -307,6 +307,7 @@
             <li>The contract <b>checks every run itself</b>: forged, edited, stolen or repeated tickets are refused.</li>
             <li>Your best run, streak and badge show on the <b>public on-chain Ranks</b> and your own pilot card, for anyone to see.</li>
             <li>The game runs on <b>Sui testnet</b>: switch your wallet to Testnet. Saving needs a tiny gas fee in test SUI, free at <b>faucet.sui.io</b>.</li>
+            <li>Testnet records are for this stage of the game, not for ever: replay files last about 50 days, and testnet is wiped now and then. Your <b>Yeti's role</b> and the Cup's <b>LOFI</b> are on Sui <b>mainnet</b>, which is permanent.</li>
           </ul>
         </section>
         <section class="how-page">
@@ -447,7 +448,7 @@ window.addEventListener("error", function (e) {
 });
 function loadScript(src, ok, fail) {
   var s = document.createElement("script");
-  s.src = src + (/^https?:/.test(src) ? "" : "?v=20261228g"); s.onload = ok; s.onerror = fail;
+  s.src = src + (/^https?:/.test(src) ? "" : "?v=20261229a"); s.onload = ok; s.onerror = fail;
   s.async = false;   // fetched alongside the others, but run in the order added
   document.head.appendChild(s);
   return s;

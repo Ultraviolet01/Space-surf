@@ -21,7 +21,8 @@ kept on Sui mainnet under the NFT itself, so the rank goes with the Yeti when it
 | **Code** | https://github.com/Ultraviolet01/Space-surf |
 | **Security** | [Security audit of the contracts and referee](SECURITY-AUDIT.md): nothing critical; 3 medium issues fixed |
 | **Fair play (Cup)** | Every Cup run gets a [bot check](#the-cups-bot-check-flagged-runs-are-reviewed-before-payout): a run that moves like a program is marked **IN REVIEW**, and the week's LOFI is paid only after the Cup admin clears or disqualifies it |
-| **Network** | Sui testnet + Walrus testnet (free to play and to store; mainnet is one setting away, see below) |
+| **Network** | Sui testnet + Walrus testnet for runs and the Cruise Ranks (free to play and to store; **demo records, not permanent**: [what's kept and for how long](#whats-permanent-and-what-isnt)); Sui mainnet for the Yeti roles and the Cup's LOFI |
+| **Operations** | Live health of every outside service at [`/api/health`](https://space-surf.vercel.app/api/health), checked every 6 hours ([Live health workflow](https://github.com/Ultraviolet01/Space-surf/actions/workflows/health.yml)); [runbook: what to do when something fails](OPERATIONS.md) |
 | **Package / Arcade object** | `0x4630841d68a3e999abb75d76b4377d71931f9e51745f2a9f7e81607d6cba7bc5` / `0x63e151cfd98d69a017fec1e8aba90872eceb10c00c834bc7f5ed4aadd1169b72` |
 | **Run log (every ranked and demo run)** | package `0x635c614ecc78b668758bb88e40f7a44d296f04f1504ece6b4d5091b48b367d92`, RunLog object [`0x857fc9a4…5333fa`](https://suiscan.xyz/testnet/object/0x857fc9a43663b515c0adeb75f6eea7f9ca27103289aead927ecb343dbe5333fa), recorded by `0x7298a86b…1df405` |
 | **Yeti roles (Sui mainnet)** | Package [`0x982763fd…07b467`](https://suiscan.xyz/mainnet/object/0x982763fd9e8c7f7bb05bd7cc406f92bef76033040b17ecb8388d4a746507b467), records object [`0xa5b93163…c26131`](https://suiscan.xyz/mainnet/object/0xa5b93163fa12073d885bee34d2de6c1aa81b04ee7e0ca2452a3c5a3cf6c26131) (`move-rank/`, `yeti_rank`): each Yeti's 35-role lifetime record, keyed by the NFT's object id |
@@ -413,7 +414,8 @@ Saving to the **Arcade** (the on-chain Ranks, quests and badges, below) is still
   on the Ranks has a **Run ↗** link to that run's full, referee-signed record.
 - **Weekly snapshots.** Every Monday (00:07 UTC) a Vercel Cron job calls `/api/snapshot`: the server reads the board
   straight from the Arcade object on Sui, signs it with the referee key and stores it on Walrus. The Ranks screen lists
-  these under **Past weeks · on Walrus**, so past standings stay on record even after testnet resets the chain. The
+  these under **Past weeks · on Walrus**, so past standings can still be read after testnet resets the chain, for as
+  long as Walrus testnet keeps them (50 epochs, about 50 days: [not permanent](#whats-permanent-and-what-isnt)). The
   snapshot needs `CRON_SECRET` (Vercel sends it to the cron call); without it, nobody can trigger one.
 
 ### 4. Six months of quests and 26 badges, on-chain
@@ -455,7 +457,7 @@ flowchart TB
         Queue["Run log queue<br/>signed with the referee key"]
         Redis[("Upstash Redis")]
     end
-    subgraph Testnet["Sui testnet + Walrus: every run on record"]
+    subgraph Testnet["Sui testnet + Walrus testnet: every run recorded (demo records, not permanent)"]
         Walrus[("Walrus<br/>signed record: seed + full path")]
         RunLog[("run_log contract<br/>every ranked and demo run")]
         Arcade[("arcade contract<br/>Ranks, pilots, quests, badges")]
@@ -499,6 +501,27 @@ Checked on both networks: each contract below exists on its own network and not 
 The game reads the Mystic Yeti NFTs and LOFI balances from mainnet too. A Sui address is the same on both networks, so
 one wallet works for everything.
 
+### What's permanent and what isn't
+
+The testnet leaderboard and the replay records are **demo records for this stage of the game, not permanent
+production records**. Sui testnet is reset now and then (every object on it goes, the Arcade and run log included), and
+Walrus testnet keeps a file only for the epochs it was paid for (an epoch is a day there) and can be wiped too.
+
+| Record | Where | How long it lasts |
+|---|---|---|
+| Cruise Ranks, pilot records, quests, badges (`arcade`) | Sui testnet | Until the next testnet reset. The server keeps its own copy of the Ranks and quests in its database, so play goes on; the on-chain copy starts again after a reset. |
+| Every ranked run's record (`run_log`) | Sui testnet | Until the next testnet reset |
+| Every run's replay file | Walrus testnet | 50 epochs, about 50 days (`WALRUS_RUN_EPOCHS`), or less if Walrus testnet is wiped |
+| Weekly Ranks snapshots | Walrus testnet | 50 epochs, about 50 days (`WALRUS_SNAPSHOT_EPOCHS`) |
+| Cup weekly boards, bot reviews, used payments | The server's database (Upstash Redis) | Kept with no expiry; flagged Cup runs' paths 90 days |
+| Cup run fees, deposits and payouts (`RunBought`, `Deposited`, `WeekPaid` events) | **Sui mainnet** | Permanent |
+| Yeti roles (`yeti_rank`) | **Sui mainnet** | Permanent, under the NFT itself |
+
+So what the game treats as lasting is on mainnet: each Yeti's role and every LOFI movement, including who each week's
+prize went to (`WeekPaid` lists every winner and amount). A Cup week is reviewed and paid within days of ending, while
+its runs' replay files are still on Walrus. Making the run records permanent means moving them to Sui and Walrus
+mainnet, which costs SUI and WAL for every run ([Moving to mainnet later](#moving-to-mainnet-later)).
+
 ### If one network is down
 
 The game reads from both networks, and each part fails on its own, without showing anything inconsistent:
@@ -508,7 +531,10 @@ The game reads from both networks, and each part fails on its own, without showi
 | Sui **mainnet** (Yetis, LOFI, roles, Cup) | The server can't check who holds which Yeti, so ranked runs don't start ("Can't check holdings right now") rather than trusting the browser. Guest and demo runs still work. Role updates wait in a queue and are sent once mainnet is back; the game keeps showing its own copy of each Yeti's record in the meantime. Cup review decisions wait too: the server checks the admin key on mainnet. |
 | Sui **testnet** (Arcade, run log) | Runs are still replayed and checked. Run-log records wait in the queue and are retried (up to 8 times, then kept aside for a look by hand); a player's "save on Sui" transaction fails in their wallet and can be sent again. |
 | **Walrus** testnet | The replay file's blob id is worked out on the server first, so the run is still logged on Sui with the right id; the upload stays on its own queue and is retried until the file is stored. Until then, the run's Walrus link doesn't open yet. |
-| **Redis** | Runs can't start: sessions and queues live there. |
+| **Redis** | Runs can't start: sessions and queues live there. A run that ends during the outage gets a clear "try again" (503): the game keeps it on the device and sends it again by itself, and the server counts a run sent twice only once. |
+
+Each of these is a live check at [`/api/health`](https://space-surf.vercel.app/api/health), and each was rehearsed in
+`test/ops.test.mjs` (the service goes down, then comes back). [OPERATIONS.md](OPERATIONS.md) says what to do for each.
 
 ### A run, step by step
 
@@ -559,8 +585,9 @@ sequenceDiagram
 | Storage | `server/store.mjs` (Upstash Redis with compare-and-swap) |
 
 **Why a database as well?** Redis holds sign-in challenges, run sessions (the referee must see a run start before it
-signs its end), runs waiting to be saved, and streak lives, which are spent during play. Everything that counts as
-proof (scores, quests, badges, ranks) is on Sui, and every saved run's details are on Walrus.
+signs its end), runs waiting to be saved, and streak lives, which are spent during play. Scores, quests, badges and
+ranks are on Sui, and every saved run's details are on Walrus: on the test networks for now, so they are demo records
+that last about 50 days, not permanent ones ([what's permanent and what isn't](#whats-permanent-and-what-isnt)).
 
 ## Quality and testing
 - **On every push:** GitHub Actions runs the JavaScript tests, the tests of all four Move packages and both browser
@@ -568,19 +595,31 @@ proof (scores, quests, badges, ranks) is on Sui, and every saved run's details a
 - **Contract:** `sui move test` in `move/`: a full session and every refusal, using tickets signed by the server's own
   code (`move/tests/fixtures.move`, regenerated by `npm run gen` and checked by `npm test`).
 - **Yeti ranks:** `sui move test` in `move-rank/`: the points formula and the 35 role names, ranks follow the Yeti, numbers never go down, only the recorder writes.
-- **JavaScript:** `npm test` (62 tests): API, the replay referee (honest, edited and invented paths), boost cards and
+- **JavaScript:** `npm test` (69 tests): API, the replay referee (honest, edited and invented paths), boost cards and
   rerolls, sign-in with real Sui signatures, tickets (BCS round trip), Walrus client, storage, Vercel entry, quests and
   badges, the Cup's bot check (runs flown on copies of the game's keyboard, mouse and touch code are never flagged; the
   autopilot always is) and its review (only the admin key's wallet decides; flagged winners hold the payout).
   The tests fly fixed worlds (`test/seeds.mjs` stands in for the server's random seeds), so they give the same
   result on every machine and every run.
+- **Failure drills:** `test/ops.test.mjs` takes each outside service down and brings it back: Walrus (runs still
+  count and are recorded; files are stored later under the same ids), Sui for the run log (records set aside after 8
+  tries, then sent once with `/api/ops/retry`), the database (a clear 503, and the run the game sends again counts
+  once, also when the database dies half-way), 40 runs landing on one board at once, slow and failing database
+  calls, and a wrong network, wrong object or empty gas wallet (the health check fails loudly).
+- **Live:** [`/api/health`](https://space-surf.vercel.app/api/health), run every 6 hours by the
+  [Live health workflow](https://github.com/Ultraviolet01/Space-surf/actions/workflows/health.yml);
+  `node scripts/ops.mjs walrus-drill` (a real upload and read-back on Walrus testnet through a publisher outage) and
+  `node scripts/prize-check.mjs --admin <address>` (the real mainnet pool, and a simulation of the admin's payout).
+  See [OPERATIONS.md](OPERATIONS.md).
 - **Browser:** `npm run test:browser` plays the real game in Chromium with a stand-in Sui wallet registered through the
   Wallet Standard (signing with a real key) and a stand-in Walrus publisher: connect, fly, store on Walrus, auto-save
-  (checks the exact `set_name` + `submit_run` transaction), Ranks, quests, disconnect.
+  (checks the exact `set_name` + `submit_run` transaction), Ranks, a run kept on the device through a dropped
+  connection and sent again once it's back (counted once), quests, disconnect.
 - **No wallet:** `node test/judge-look.mjs` (with `CHROME=`) walks the `?judge` tour: a guest run with a showcase Yeti, a
   free Cup practice run, on desktop and a phone. `node test/judge-video.mjs` records a 30-second video of it (kept out of the repo).
 
 ## Roadmap
+- Permanent run records: the run log and replay files on Sui and Walrus mainnet (today they're on the test networks).
 - A stronger Cup bot defence, for bots that copy the game's own steering: reveal the world in chunks as the run goes,
   so no one can plan against the whole world in advance.
 - Platinum badges as Sui objects (NFT trophies) in the pilot's wallet.

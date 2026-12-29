@@ -8,7 +8,7 @@
   const Perks = root.SpacePerks;   // Mystic Yeti trait perks, the trait of the week and lifetime ranks (js/perks.js)   // the game rules this page flies by (the server replays each run under its own)
   const $ = id => document.getElementById(id);
   const BEST_KEY = "skimlarkBest", PILOT_KEY = "skimlarkPilot", NAME_KEY = "skimlarkName", TOKEN_KEY = "skimlarkToken", ADDR_KEY = "skimlarkAddr", CHAIN_NAME_KEY = "skimlarkChainName";
-  const MODE_KEY = "skimlarkMode", PAY_KEY = "skimlarkPrizePay";
+  const MODE_KEY = "skimlarkMode", PAY_KEY = "skimlarkPrizePay", UNSENT_KEY = "skimlarkUnsent";
   // Touch screen: a coarse pointer, or touch support without a mouse/trackpad as the main pointer (some phones and
   // in-app browsers don't report a coarse pointer).
   const isTouch = !!window.matchMedia && (matchMedia("(pointer: coarse)").matches ||
@@ -176,6 +176,7 @@
     applyPilot();
     loadAccount();
     loadHolder();
+    setTimeout(resendUnsent, 3000);   // a run from last time that never reached the server
     $("playBtn").onclick = play;
     $("altPlay").onclick = altPlay;
     setupTour();
@@ -907,12 +908,16 @@
       return;
     }
     goStatus(["Sending to the Ranks...", "wait"]); showYetiLife(null);
+    let sending = null;
     runSession()
       .then(runId => {
         if (!runId) throw new Error("this run was not registered with the Ranks");
         // The rocket's recorded path goes with the result: the server replays it and keeps its own numbers
-        return packPath(result.path).then(p => apiCall("/run/finish", { runId, path: p.data, z: p.z, meters: result.meters, durationMs: result.durationMs,
-          nearMisses: result.nearMisses || 0 }, S.token));
+        return packPath(result.path).then(p => {
+          sending = { body: { runId, path: p.data, z: p.z, meters: result.meters, durationMs: result.durationMs, nearMisses: result.nearMisses || 0 },
+            token: S.token, mode: S.runMode, at: Date.now() };
+          return apiCall("/run/finish", sending.body, S.token);
+        });
       })
       .then(r => {
         if (r.mode === "prize") {
@@ -936,8 +941,46 @@
         trackOnchain(r.onchain);
         showYetiLife(r.yetiLife);
       })
-      .catch(e => { if (live()) goStatus(["Not sent to the Ranks: " + e.message, "warn"]); });
+      .catch(e => {
+        // No answer (offline, or the server busy): the run is kept on this device and sent again by itself
+        if (sending && sendLater(e)) {
+          if (sending.mode === "prize") clearPay();   // the payment is this run's: it was used when the run started
+          keepUnsent(sending);
+          if (live()) goStatus(["No answer from the Ranks just now: this run is kept on this device and will be sent again by itself", "warn"]);
+          setTimeout(resendUnsent, 15000);
+          return;
+        }
+        if (live()) goStatus(["Not sent to the Ranks: " + e.message, "warn"]);
+      });
   }
+  // Runs the server didn't answer for, kept on this device while their run id is good (2 hours) and sent again on the
+  // next visit, when the connection comes back, and every minute. The server gives a run sent twice the same answer,
+  // counted once, so sending again is always safe.
+  const sendLater = e => !!(e && (e.offline || e.status >= 500 || e.status === 429));
+  const unsentRuns = () => { try { return JSON.parse(store.get(UNSENT_KEY) || "[]").filter(u => u && u.body && Date.now() - u.at < 2 * 3600e3); } catch (e) { return []; } };
+  const saveUnsent = list => { if (list.length) store.set(UNSENT_KEY, JSON.stringify(list.slice(-3))); else store.del(UNSENT_KEY); };
+  const keepUnsent = u => saveUnsent([...unsentRuns().filter(x => x.body.runId !== u.body.runId), u]);
+  const dropUnsent = runId => saveUnsent(unsentRuns().filter(x => x.body.runId !== runId));
+  let resending = false;
+  async function resendUnsent() {
+    if (resending || !unsentRuns().length) return;
+    resending = true;
+    try {
+      for (const u of unsentRuns()) {
+        try {
+          const r = await apiCall("/run/finish", u.body, u.token);
+          dropUnsent(u.body.runId);
+          if (r && r.status === "validated") flashChip((u.mode === "prize" ? "Cup" : "Ranks") + ": your last run arrived, " + r.points.toLocaleString() + " pts",
+            "A run that couldn't be sent earlier reached the server");
+        } catch (e) {
+          if (sendLater(e)) break;   // still no answer: try again later
+          dropUnsent(u.body.runId);   // refused for good (expired, say): nothing more to do
+        }
+      }
+    } finally { resending = false; }
+  }
+  window.addEventListener("online", () => resendUnsent());
+  setInterval(() => resendUnsent(), 60_000);
 
   // ---------- Game over screen ----------
   // A beat after the crash, then GAME OVER, the distance counting up, the best (or a NEW BEST burst), the run's
@@ -978,6 +1021,7 @@
     $("goStats").innerHTML = tiles.map(([k, v, col], i) => '<div class="go-tile' + (k === "ZONE" ? " zone" : "") + '" style="--i:' + i + (col ? ";--zc:" + col : "") + '"><span>' + k + "</span><b>" + esc(v) + "</b></div>").join("");
     $("goNotes").innerHTML = "";
     goStatus(["", ""]); showYetiLife(null);
+    clearTimeout(logTimer); goLog("");   // the last run's Sui and Walrus links aren't this run's
     renderGoQuests();
     // The distance counts up
     cancelAnimationFrame(goAnim);
@@ -1583,7 +1627,7 @@
       return '<div class="arch-row"><div class="arch-date">' + esc(fmtDate(x.takenAt)) + '</div><div class="arch-top">🏆 ' + top +
         '<span class="arch-n">' + x.count + (x.count === 1 ? " pilot" : " pilots") + "</span></div>" +
         (x.url ? '<a class="run-link" href="' + esc(x.url) + '" target="_blank" rel="noopener">Snapshot ↗</a>' : "") + "</div>";
-    }).join("") + '<p class="lb-rule">Every Monday the Ranks are saved to Walrus as a signed snapshot, so past weeks stay on record.</p>';
+    }).join("") + '<p class="lb-rule">Every Monday the Ranks are saved to Walrus testnet as a signed snapshot. Test-network records: each one can be read for about 50 days.</p>';
   }
   // This week's board for one mode: each pilot's best run since Monday 00:00 UTC
   async function openWeekBoard(mode) {
