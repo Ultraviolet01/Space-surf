@@ -4,8 +4,7 @@
 
 **A 3D space-dodge game where every run is refereed, signed, saved on Sui, and recorded in full on Walrus.**
 
-Fly your **Mystic Yeti** through five zones, scrape past asteroids for bonus points, keep a daily streak and work through
-six months of quests. Connect a **Sui wallet** and every finished run is stored on **Walrus** and saved to Space Surf's
+Fly your **Mystic Yeti** through five zones, scrape past asteroids for bonus points and keep a daily streak. Connect a **Sui wallet** and every finished run is stored on **Walrus** and saved to Space Surf's
 `arcade` Move contract on **Sui testnet**, which checks each run itself and keeps the public Ranks, pilot records,
 quests and 26 badges on-chain.
 
