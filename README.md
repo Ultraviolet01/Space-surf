@@ -572,6 +572,8 @@ proof (scores, quests, badges, ranks) is on Sui, and every saved run's details a
   rerolls, sign-in with real Sui signatures, tickets (BCS round trip), Walrus client, storage, Vercel entry, quests and
   badges, the Cup's bot check (runs flown on copies of the game's keyboard, mouse and touch code are never flagged; the
   autopilot always is) and its review (only the admin key's wallet decides; flagged winners hold the payout).
+  The tests fly fixed worlds (`test/seeds.mjs` stands in for the server's random seeds), so they give the same
+  result on every machine and every run.
 - **Browser:** `npm run test:browser` plays the real game in Chromium with a stand-in Sui wallet registered through the
   Wallet Standard (signing with a real key) and a stand-in Walrus publisher: connect, fly, store on Walrus, auto-save
   (checks the exact `set_name` + `submit_run` transaction), Ranks, quests, disconnect.

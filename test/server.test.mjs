@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { fixedSeeds } from "./seeds.mjs";
 import { createApp } from "../server/core.mjs";
 import { finishBody, fly } from "./fly.mjs";
 import { memoryStore } from "../server/store.mjs";
@@ -17,7 +18,7 @@ function setup(extra = {}, startAt = 1_700_000_000_000) {
   // and a run named after any other pilot is flown by it
   const own = !("lofi" in extra);
   const lofi = own ? { holdings: async () => ({ yetis: [{ id: "0x1", number: 1, name: "Mystic Yeti #1" }], lofi: 0, tier: null }) } : extra.lofi;
-  const app = createApp({ store: memoryStore(), secret: "s3cret", now: () => t, env: {}, ...NET_OFF, ...extra, lofi });
+  const app = createApp({ store: memoryStore(), secret: "s3cret", now: () => t, env: {}, ...NET_OFF, newSeed: fixedSeeds(), ...extra, lofi });
   const call = async (method, path, body, token) => {
     if (own && path === "/api/run/start" && body && !/^yeti\d+$/.test(body.pilot || "")) body = { ...body, pilot: "yeti1" };
     if (path === "/api/run/finish") body = finishBody(body);   // a real path for the referee, flown by the test autopilot
@@ -173,7 +174,7 @@ test("the replay referee: a run is flown again from its seed and path; forged ru
 
   // a path from another run's world doesn't fit this one: it crashes early and the rest doesn't count
   const { body: s2 } = await call("POST", "/api/run/start", { pilot: "rookie", rules: 2 }, me.token);
-  const other = fly(Sim.newSeed(), { meters: 1500 });
+  const other = fly("0123456789abcdef0123456789abcdef", { meters: 1500 });   // a fixed world that isn't this run's
   advance(other.result.durationMs + 1000);
   const wrong = (await call("POST", "/api/run/finish", { runId: s2.runId, path: other.path }, me.token)).body;
   assert.equal(wrong.status, "rejected"); assert.match(wrong.reason, /doesn.t match|boost card|faster than/);   // (it crashes, meets a card pick it never made, or steers faster than this world lets it)

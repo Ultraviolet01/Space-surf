@@ -39,8 +39,9 @@ const PILOTS = ["rocket"];
 // Mystic Yeti pilots: "yeti" + the NFT's number. Only a wallet that holds that Yeti on Sui mainnet can fly it.
 const YETI_RE = /^yeti([1-9][0-9]{0,4})$/;
 
+// newSeed: each run's world. Random in the game; tests pass a fixed sequence, so their runs are the same every time.
 export function createApp({ store, secret, now = Date.now, env = process.env, walrus = null, sui = undefined, lofi = undefined, prize = undefined, fetchImpl = (...a) => fetch(...a), replay = Sim.replay, recorder = undefined, yetiRanks = undefined,
-  defer = (p) => { p.catch((e) => console.error("background", e.message)); } }) {
+  newSeed = () => crypto.randomBytes(16).toString("hex"), defer = (p) => { p.catch((e) => console.error("background", e.message)); } }) {
   if (!secret) throw new Error("SESSION_SECRET is required");
   // Sui settings: the network players sign in on, and the arcade contract that keeps the on-chain Ranks
   const NETWORK = env.SUI_NETWORK || "testnet";
@@ -219,7 +220,7 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
     if (prize && prize.runId) return again(prize.runId, prize.week);
     // The replay referee: the run's world comes from this seed, and the game sends back the rocket's path, which the
     // server replays (POST /api/run/finish). A Cruise run starts with the pilot's banked streak lives; a Cup run with none.
-    const seed = crypto.randomBytes(16).toString("hex");
+    const seed = newSeed();
     const bank = prize ? 0 : Math.max(0, Math.floor(((await store.read(questKey(id))).value || {}).lives || 0));
     // The run id is a signed ticket (who, which pilot, when, which mode, the seed), so any server instance can check it later
     const rv = rulesOf(rules), edge = edgeOf(yeti && yeti.traits, rv, prize ? "prize" : "free");
@@ -341,7 +342,7 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
     const all = await mutate(store, "demoday/" + day, (n) => n + 1, 0);
     if (all === 1) await expire("demoday/" + day, 2 * DAY_S);
     if (all > DEMO_DAILY) return { runId: null, reason: "limit" };
-    const seed = crypto.randomBytes(16).toString("hex");
+    const seed = newSeed();
     const pilot = typeof b.pilot === "string" && /^[a-z0-9_-]{1,24}$/i.test(b.pilot) ? b.pilot : "lofi";
     const bank = Math.max(0, Math.min(9, Math.floor(Number(b.bankLives) || 0)));
     const mode = b.mode === "prize" ? "prize" : "free", rv = rulesOf(b.rules);

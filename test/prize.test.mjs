@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createApp } from "../server/core.mjs";
 import { finishBody } from "./fly.mjs";
 import { flyByHand } from "./hands.mjs";
+import { fixedSeeds } from "./seeds.mjs";
 import { memoryStore } from "../server/store.mjs";
 import { testWallet } from "./wallet.mjs";
 import { splitPrize, formatUnits, SPLIT, LOFI_COIN } from "../server/prize.mjs";
@@ -25,7 +26,7 @@ function setup({ chain = () => ({}), paid = new Map(), env = ENV, startAt = 1_70
   // Every test wallet holds Mystic Yeti #1 (the Cup is for Yeti holders), unless it's in `noYeti`
   const noYeti = new Set();
   const lofi = { holdings: async (a) => (noYeti.has(a) ? { yetis: [], lofi: 0, tier: null } : { yetis: [{ id: "0x1", number: 1, name: "Mystic Yeti #1" }], lofi: 0, tier: null }) };
-  const app = createApp({ store: memoryStore(), secret: "s3cret", now: () => t, env, sui: null, prize, lofi, ...extra });
+  const app = createApp({ store: memoryStore(), secret: "s3cret", now: () => t, env, sui: null, prize, lofi, newSeed: fixedSeeds(), ...extra });
   const call = async (method, path, body, token) => {
     if (path === "/api/run/start" && body && !("pilot" in body)) body = { ...body, pilot: "yeti1" };   // ranked runs are flown by the wallet's Yeti
     if (path === "/api/run/finish") body = finishBody(body);   // a real path for the referee, flown by the test autopilot
@@ -130,8 +131,10 @@ test("two modes, two weekly boards: Prize runs skip quests and banked lives, and
   assert.deepEqual(free.entries.map((e) => [e.username, e.points]), [["ModeA", f.points]]);
   const pz = (await call("GET", "/api/ranks?mode=prize", null, b.token)).body;
   assert.equal(pz.mode, "prize"); assert.equal(pz.current, true); assert.equal(pz.endsAt, Quests.nextWeekAt(now()));
-  assert.deepEqual(pz.entries.map((e) => [e.username, e.points]), [["ModeA", bestA], ["ModeB", pb.points]]);   // each pilot's best Prize run
-  assert.equal(pz.me.rank, 2);
+  // each pilot's best Prize run, best first (points are the replay's: the autopilot can crash short of the distance asked)
+  const want = [["ModeA", bestA], ["ModeB", pb.points]].sort((x, y) => y[1] - x[1]);
+  assert.deepEqual(pz.entries.map((e) => [e.username, e.points]), want);
+  assert.equal(pz.me.rank, want.findIndex((e) => e[0] === "ModeB") + 1);
   // the all-time board (Free mode) never sees Prize runs
   const all = (await call("GET", "/api/leaderboard")).body;
   assert.deepEqual(all.entries.map((e) => e.points), [f.points]);
