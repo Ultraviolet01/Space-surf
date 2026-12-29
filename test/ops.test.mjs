@@ -16,9 +16,10 @@ const SEED = "11".repeat(32), CRON = "cron-secret";
 const LOG = { package: "0x" + "e5".repeat(32), object: "0x" + "d4".repeat(32) };
 const PRIZE = { package: "0x" + "a1".repeat(32), pool: "0x" + "b2".repeat(32) };
 const RANK = { package: "0x" + "c3".repeat(32), object: "0x" + "f6".repeat(32) };
+const CUPLOG = { package: "0x" + "c8".repeat(32), object: "0x" + "c7".repeat(32) };
 const LOFI = "0xf22da9a24ad027cccb5f2d496cbe91de953d363513db08a3a734d361c7c17503::LOFI::LOFI";
 const ENV = { REFEREE_SEED: SEED, CRON_SECRET: CRON, RUNLOG_PACKAGE: LOG.package, RUNLOG_OBJECT: LOG.object,
-  PRIZE_PACKAGE: PRIZE.package, PRIZE_POOL: PRIZE.pool, RANK_PACKAGE: RANK.package, RANK_OBJECT: RANK.object };
+  PRIZE_PACKAGE: PRIZE.package, PRIZE_POOL: PRIZE.pool, RANK_PACKAGE: RANK.package, RANK_OBJECT: RANK.object, CUP_LOG_PACKAGE: CUPLOG.package, CUP_LOG_OBJECT: CUPLOG.object };
 
 // A stand-in Sui node: its chain id, the objects it holds (id -> type) and each address's SUI balance
 function chain(network, objects, balance = 5_000_000_000n) {
@@ -29,7 +30,7 @@ function chain(network, objects, balance = 5_000_000_000n) {
   } };
 }
 const testnetOk = () => chain("testnet", { [LOG.object]: LOG.package + "::run_log::RunLog" });
-const mainnetOk = () => chain("mainnet", { [PRIZE.pool]: PRIZE.package + "::prize::Pool<" + LOFI + ">", [RANK.object]: RANK.package + "::yeti_rank::YetiRanks" });
+const mainnetOk = () => chain("mainnet", { [PRIZE.pool]: PRIZE.package + "::prize::Pool<" + LOFI + ">", [RANK.object]: RANK.package + "::yeti_rank::YetiRanks", [CUPLOG.object]: CUPLOG.package + "::run_log::RunLog" });
 // A stand-in Walrus: ids come from the content, so a file stored late gets the id already recorded on Sui
 function walrusStub() {
   const w = { up: true, aggUp: true, files: new Map(), stores: 0 };
@@ -104,13 +105,27 @@ test("health: every outside service is checked, and all green once the daily job
   assert.match(h.by.database.detail, /wrote a key and read it back/);
   assert.match(h.by.walrus.detail, /read back the latest Ranks snapshot/);
   assert.match(h.by["sui-testnet"].detail, /run log found; the referee \(run log gas\) has 5\.000 SUI/);
-  assert.match(h.by["sui-mainnet"].detail, /Cup prize pool, Yeti roles found/);
+  assert.match(h.by["sui-mainnet"].detail, /Cup prize pool, Yeti roles, Cup run log found; the referee \(Yeti role and Cup run log gas\) has 5\.000 SUI/);
   assert.match(h.by["cup-prize"].detail, /closed until the pool is funded/);
   assert.equal(h.by["sui-testnet"].chainId, CHAIN_IDS.testnet);
   // anyone may look (no secrets in it); answers are reused for a minute; only the cron secret forces a fresh one
   const pub = await s.call("GET", "/api/health");
   assert.equal(pub.status, 200); assert.equal(pub.body.status, "ok");
   assert.doesNotMatch(JSON.stringify(pub.body), /cron-secret|11111111/);
+});
+
+test("health: two server instances checking the same database at the same moment don't read each other's probe", async () => {
+  // Both write their probe before either reads it back: with one shared probe key, one of them read the other's value
+  const base = memoryStore({ now: () => 1_800_000_000_000 });
+  let writes = 0, bothWritten;
+  const written = new Promise((r) => (bothWritten = r));
+  const store = { ...base,
+    put: async (k, v) => { const r = await base.put(k, v); if (k.startsWith("ops/probe") && ++writes === 2) bothWritten(); return r; },
+    read: async (k) => { if (k.startsWith("ops/probe")) await written; return base.read(k); } };
+  const a = setup({ store, walrus: walrusStub(), recorder: recorderStub() }), b = setup({ store, walrus: walrusStub(), recorder: recorderStub() });
+  const [ha, hb] = await Promise.all([a.health(), b.health()]);
+  assert.equal(writes, 2);
+  for (const h of [ha, hb]) assert.equal(h.by.database.status, "ok", h.by.database.detail);
 });
 
 test("health: a wrong network, a wrong object and an empty gas wallet fail loudly (503)", async () => {
@@ -120,9 +135,10 @@ test("health: a wrong network, a wrong object and an empty gas wallet fail loudl
   assert.equal(h.status, "fail"); assert.equal(h.http, 503);
   assert.match(h.by["sui-testnet"].detail, /answers for chain 4btiuiMP.*not testnet.*if testnet was reset, publish the testnet contracts again/);
   assert.match(h.by["sui-mainnet"].detail, /Cup prize pool is a 0x2::coin::Coin<0x2::sui::SUI>, expected .*::prize::Pool</);
-  assert.match(h.by["sui-mainnet"].detail, /the referee \(Yeti role gas\) has 0\.005 SUI for gas/);
+  assert.match(h.by["sui-mainnet"].detail, /Cup run log 0xc7c7c7c7… not found on mainnet/);   // e.g. CUP_LOG_OBJECT copied from testnet
+  assert.match(h.by["sui-mainnet"].detail, /the referee \(Yeti role and Cup run log gas\) has 0\.005 SUI for gas/);
   // low (not empty) gas is a warning
-  const low = setup({ mainnet: chain("mainnet", { [PRIZE.pool]: PRIZE.package + "::prize::Pool<" + LOFI + ">", [RANK.object]: RANK.package + "::yeti_rank::YetiRanks" }, 150_000_000n) });
+  const low = setup({ mainnet: chain("mainnet", { [PRIZE.pool]: PRIZE.package + "::prize::Pool<" + LOFI + ">", [RANK.object]: RANK.package + "::yeti_rank::YetiRanks", [CUPLOG.object]: CUPLOG.package + "::run_log::RunLog" }, 150_000_000n) });
   const hl = await low.health();
   assert.equal(hl.by["sui-mainnet"].status, "warn"); assert.match(hl.by["sui-mainnet"].detail, /low on gas: 0\.150 SUI/);
   // a node that doesn't answer fails after its time limit instead of hanging the check

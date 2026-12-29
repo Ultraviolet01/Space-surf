@@ -266,6 +266,47 @@ test("run log: Cup runs are recorded on Sui too, as mode 1 with the week they we
   assert.equal(rec.mode, 1); assert.equal(rec.week, String(r.week)); assert.equal(rec.points, String(r.points));
 });
 
+test("run log: with the Cup's own run log on Sui mainnet, Cup runs are recorded there (Cruise stays on testnet) and their replay files are kept", async () => {
+  const { RecordBcs } = await import("../server/runlog.mjs");
+  const crypto = await import("node:crypto"), zlib = await import("node:zlib");
+  const TESTLOG = "0x" + "d4".repeat(32), CUPLOG = "0x" + "c7".repeat(32), CUPPKG = "0x" + "c8".repeat(32);
+  const testnet = [], mainnet = [], pending = [], files = new Map();
+  const recorder = { async submit(items) { testnet.push(...items); return "TestnetDigest" + testnet.length; } };
+  const cupRecorder = { async submit(items) { mainnet.push(...items); return "MainnetDigest" + mainnet.length; } };
+  const idOf = (b) => "id_" + crypto.createHash("sha256").update(b).digest("hex").slice(0, 20);
+  const walrus = { enabled: true, idOf: async (b) => idOf(b), async store(b) { files.set(idOf(b), Buffer.from(b)); return idOf(b); }, url: (id) => (id ? "https://agg/v1/blobs/" + id : null) };
+  const s = setup({ env: { ...ENV, REFEREE_SEED: "11".repeat(32), RUNLOG_PACKAGE: "0x" + "e5".repeat(32), RUNLOG_OBJECT: TESTLOG, CUP_LOG_PACKAGE: CUPPKG, CUP_LOG_OBJECT: CUPLOG },
+    extra: { recorder, cupRecorder, walrus, defer: (p) => pending.push(p) } });
+  assert.deepEqual((await s.call("GET", "/api/config")).body.cupLog, { network: "mainnet", package: CUPPKG, object: CUPLOG, explorer: "https://suiscan.xyz/mainnet" });
+  const p = await s.join("cup-main", "CupMain");
+  const cup = await s.flyPrize(p, 150), cruise = await s.fly(p, 120);
+  while (pending.length) await pending.shift();
+  // one record each, each signed for its own log (the contract refuses a record signed for another log)
+  assert.equal(mainnet.length, 1); assert.equal(testnet.length, 1);
+  const m = RecordBcs.parse(Buffer.from(mainnet[0].record, "hex")), t = RecordBcs.parse(Buffer.from(testnet[0].record, "hex"));
+  assert.equal(m.mode, 1); assert.equal(m.log, CUPLOG); assert.equal(m.points, String(cup.points)); assert.equal(m.week, String(cup.week));
+  assert.equal(t.mode, 0); assert.equal(t.log, TESTLOG);
+  // the game-over card links each run to the network it's on
+  const oc = (await s.call("GET", "/api/run/onchain?run=" + cup.onchain.run)).body;
+  assert.equal(oc.state, "recorded"); assert.equal(oc.network, "mainnet"); assert.equal(oc.runLog, CUPLOG);
+  assert.equal(oc.txUrl, "https://suiscan.xyz/mainnet/tx/MainnetDigest1"); assert.equal(oc.fileState, "stored");
+  const oc2 = (await s.call("GET", "/api/run/onchain?run=" + cruise.onchain.run)).body;
+  assert.equal(oc2.network, "testnet"); assert.equal(oc2.txUrl, "https://suiscan.xyz/testnet/tx/TestnetDigest1"); assert.equal(oc2.file, null);
+  // the Cup run's replay file is kept by the server as well: the same referee-signed record that's on Walrus, which
+  // replays to the points on mainnet (its path matches the path hash in the mainnet record)
+  assert.equal(oc.file, "/api/run/file?run=" + cup.onchain.run);
+  const kept = await s.call("GET", oc.file);
+  assert.equal(kept.status, 200);
+  assert.deepEqual(kept.body, JSON.parse(files.get(oc.blobId).toString()));
+  const { record, sig } = kept.body;
+  const pub = crypto.createPublicKey({ key: Buffer.concat([Buffer.from("302a300506032b6570032100", "hex"), Buffer.from(record.referee, "hex")]), format: "der", type: "spki" });
+  assert.ok(crypto.verify(null, Buffer.from(JSON.stringify(record)), pub, Buffer.from(sig, "hex")));
+  assert.equal(record.runLog, CUPLOG); assert.equal(record.runLogNetwork, "mainnet");
+  const raw = zlib.gunzipSync(Buffer.from(record.path, "base64"));
+  assert.equal(crypto.createHash("sha256").update(raw).digest("hex"), Buffer.from(m.path_hash).toString("hex"));
+  assert.equal((await s.call("GET", "/api/run/file?run=" + cruise.onchain.run)).status, 404);   // Cruise files are on Walrus only
+});
+
 test("Cup (audit): one payment is one try, and a week is paid only once its board is final", async () => {
   const s = setup(), p = await s.join("cup-once", "CupOnce");
   s.paid.set(digest(40), { player: p.address });

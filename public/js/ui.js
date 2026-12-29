@@ -338,7 +338,10 @@
     // Page 8: Sui in three pictures: connect, play, save on-chain
     $("howLog").innerHTML = '<div class="hw hw-sm"><div class="hw-b">1<span>You fly</span></div><i>›</i><div class="hw-b">2<span>Server replays</span></div><i>›</i><div class="hw-b">3<span>Replay on Walrus</span></div><i>›</i><div class="hw-b">4<span>Recorded on Sui</span></div></div>';
     // The live run log on the explorer, once the server says it's on
-    getConf().then(c => { if (c && c.runLog) { const a = $("howRunLog"); a.href = (c.explorer || "https://suiscan.xyz/testnet") + "/object/" + c.runLog.object; a.style.display = ""; } }).catch(() => null);
+    getConf().then(c => {
+      if (c && c.runLog) { const a = $("howRunLog"); a.href = (c.explorer || "https://suiscan.xyz/testnet") + "/object/" + c.runLog.object; a.style.display = ""; }
+      if (c && c.cupLog) { $("howCupLog").href = (c.cupLog.explorer || "https://suiscan.xyz/mainnet") + "/object/" + c.cupLog.object; $("howCupLogLi").style.display = ""; }
+    }).catch(() => null);
     $("howChain").innerHTML = '<div class="hw"><div class="hw-b">1<span>Connect wallet</span></div><i>›</i><div class="hw-b">2<span>Fly a run</span></div><i>›</i><div class="hw-b">3<span>Save on-chain</span></div></div>';
     // Dots, buttons, keys and swipe
     $("howDots").innerHTML = Array.from({ length: HOW_PAGES }, (_, k) => '<button class="how-dot" role="tab" aria-label="Page ' + (k + 1) + '"></button>').join("");

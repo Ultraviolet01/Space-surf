@@ -12,7 +12,7 @@ spending real money, live on the real networks ([evidence](#evidence-29-december
 | **Upstash Redis** (Vercel Marketplace) | Sign-ins, run sessions, the Ranks the server keeps, quests, Cup boards and reviews, the background queues | Runs can't start or finish ([database](#database)) |
 | **Walrus testnet** (Mysten's public publisher and aggregator) | Each run's replay file, the weekly Ranks snapshot | Files wait on a queue ([walrus](#walrus-and-walrus-uploads)) |
 | **Sui testnet** fullnode | The arcade (Cruise Ranks, quests, badges) and the run log | Records wait on a queue ([run-log](#run-log)) |
-| **Sui mainnet** fullnode | Mystic Yeti holdings, LOFI, Yeti roles, the Cup's prize pool | Ranked runs can't start; roles wait ([sui-mainnet](#sui-testnet-and-sui-mainnet)) |
+| **Sui mainnet** fullnode | Mystic Yeti holdings, LOFI, Yeti roles, the Cup's prize pool, the Cup's run log | Ranked runs can't start; roles and Cup records wait ([sui-mainnet](#sui-testnet-and-sui-mainnet)) |
 
 Each runs on its own: one being down never makes the game show something wrong, only something late.
 
@@ -30,13 +30,13 @@ Each runs on its own: one being down never makes the game show something wrong, 
 
 | Check | What it does | Warn | Fail |
 |---|---|---|---|
-| `database` | Writes a key to Redis and reads it back | | No answer, or a different value back |
+| `database` | Writes a key of its own (`ops/probe/<uuid>`, gone after 5 min) to Redis and reads it back | | No answer, or a different value back |
 | `walrus` | Asks the publisher for `/status`, and has the aggregator hand back the latest Ranks snapshot | | Either doesn't answer, or the snapshot can't be read |
 | `walrus-uploads` | Run files waiting to be stored | Oldest waiting 30 min | Oldest waiting 26 h |
 | `run-log` | Runs waiting to be recorded on Sui, and runs given up on after 8 tries | Any given up, or oldest waiting 30 min | Oldest waiting 26 h |
 | `yeti-roles` | Yetis waiting for a role update on mainnet | More than 50 | |
 | `sui-testnet` | The fullnode's chain id is testnet's; the arcade and run log objects exist with the right types; the referee's testnet SUI | Gas under 0.2 SUI | Wrong chain, a missing or wrong object, gas under 0.02 SUI |
-| `sui-mainnet` | Chain id is mainnet's; the prize pool and Yeti roles objects exist with the right types; the referee's mainnet SUI | Gas under 0.2 SUI | Same as above |
+| `sui-mainnet` | Chain id is mainnet's; the prize pool, Yeti roles and Cup run log objects exist with the right types; the referee's mainnet SUI (Yeti role and Cup record gas) | Gas under 0.2 SUI | Same as above |
 | `cup-prize` | Reads the pool: open or closed, run fee, sponsor balance; weeks that ended but aren't paid; bot-flagged runs waiting for review | An unpaid ended week, or a review waiting | The pool can't be read |
 | `daily-jobs` | When the daily queue job and the weekly snapshot last ran | Queue job over 26 h ago, snapshot over 8 days ago | |
 
@@ -85,19 +85,25 @@ referee address.
 - **Wrong chain id on testnet:** testnet was reset, so the arcade and run log are gone. Publish them again
   (`scripts/deploy-sui.mjs`, `scripts/deploy-runlog.mjs`), set the new `SUI_PACKAGE`, `SUI_ARCADE`, `RUNLOG_PACKAGE`,
   `RUNLOG_OBJECT` on Vercel and redeploy. Play carries on meanwhile; testnet records start again (they are demo records:
-  [what's permanent](README.md#whats-permanent-and-what-isnt)).
+  [what's permanent](README.md#whats-permanent-and-what-isnt)). The Cup's records are on mainnet and aren't affected.
 - **Wrong object type or missing object:** an environment variable points at the wrong object or network. Compare
   with the README's table of addresses. (After a package upgrade an object keeps its first package id in its type:
   set the check's expected package to that one.)
 - **Low gas:** send SUI to the address the check's warning gives (also in its `payer` field).
+- **The Cup's run log:** published once on mainnet (`SUI_NETWORK=mainnet REFEREE_SEED=… OWNER=<admin address> node
+  scripts/deploy-runlog.mjs <package json>`, built with `sui move build --dump-bytecode-as-base64 -e mainnet` in
+  `move-log/`). The script ends with two dry runs on the new log: a referee-signed Cup record goes through, one signed
+  for another log is refused. Set `CUP_LOG_PACKAGE` and `CUP_LOG_OBJECT` on Vercel and redeploy; `/api/config` then
+  shows `cupLog`, and How to play links to it. Do it before the Cup opens, so every Cup run is on mainnet.
 
 ### cup-prize: funding and paying the Cup
 The Cup takes entries only when the pool has a run fee and a sponsor deposit.
 1. **Fund it:** on `/prize.html`, connect a wallet holding LOFI, enter an amount and press **Deposit** (`deposit`). Anyone can fund it.
 2. **Before paying a week** (it's final at Monday 02:15 UTC, after the last run that could still land):
    - review any bot-flagged runs on `/prize.html` (Pay stays off until each is cleared or disqualified);
-   - `node scripts/cup-board.mjs --week N` rebuilds the week's board from public records (the run log on testnet and
-     the run payments on mainnet) and checks that the server's winners match it;
+   - `node scripts/cup-board.mjs --week N` rebuilds the week's board from public records (the Cup's run log on
+     mainnet, the testnet log for Cup runs from before it existed, and the run payments on mainnet) and checks that
+     the server's winners match it;
    - `node scripts/prize-check.mjs --admin <admin address>` simulates the exact `pay_week` transaction on mainnet,
      with the server's winners, without sending it.
 3. **Pay** on `/prize.html`. The `WeekPaid` event on mainnet lists every winner and amount: that's the lasting record.
@@ -120,7 +126,8 @@ If the Redis database were lost, this is where each part comes back from:
 |---|---|
 | Cruise all-time Ranks, quests, badges | The arcade contract on Sui testnet (the game reads the Ranks from it) |
 | Yeti roles and totals | Sui mainnet: the server reads a Yeti's on-chain record the first time it sees the Yeti again |
-| Cup weekly boards | `node scripts/cup-board.mjs --week N`: every Cup run is in the run log on testnet, with its replayed points |
+| Cup weekly boards | `node scripts/cup-board.mjs --week N`: every Cup run is in the Cup's run log on mainnet, with its replayed points |
+| Cup runs' replay files | Walrus testnet for about 50 days; the server keeps its own copy for over a year (`/api/run/file`) |
 | Cup payments | The pool on mainnet (`RunBought`); whether a week was paid (`WeekPaid`) |
 | Bot reviews of an unpaid week | Not kept elsewhere: review the flagged runs again |
 | Sign-ins | Players connect their wallet again (free) |
@@ -135,7 +142,10 @@ aside after 8 tries, listed with its error, recorded once by `/api/ops/retry`, n
 down (clear 503, the health check fails, the run sent again counts once) and dying half-way through a run (taken again
 after a minute, counted once; a different path or a rejected run stays refused); 40 runs on one board at once (all
 kept; the old code lost some with "too much contention"); slow and failing database calls (time limits, retries only
-where safe); a wrong network, a wrong object type and an empty gas wallet (`/api/health` fails with 503 and says which).
+where safe); a wrong network, a wrong object type and an empty gas wallet (`/api/health` fails with 503 and says which);
+two server instances checking the database at the same moment (each reads back its own probe; with the old shared
+probe key one of them reported a false failure); a Cup run recorded on the Cup's mainnet log and a Cruise run on the
+testnet log, each linked to its own network, and the Cup run's kept replay file matching its path hash.
 
 **Production health, live** (`/api/health` on space-surf.vercel.app, also run by the
 [Live health workflow](https://github.com/Ultraviolet01/Space-surf/actions/runs/52494650590)), after running the

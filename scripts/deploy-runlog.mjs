@@ -5,14 +5,17 @@
 //   SUI_NETWORK=testnet REFEREE_SEED=<64 hex> OWNER=0x<your address> node scripts/deploy-runlog.mjs runlog-pkg.json
 //   (with no package file it only prints the referee's address and balance)
 //
-// 1. publishes the package, 2. sets the referee key, 3. hands the AdminCap and the UpgradeCap to OWNER.
-// Prints RUNLOG_PACKAGE and RUNLOG_OBJECT for the server's settings.
+// 1. publishes the package, 2. sets the referee key, 3. hands the AdminCap and the UpgradeCap to OWNER,
+// 4. dry-runs recording a referee-signed Cup run (simulated, nothing is written) and one signed for another log.
+// Prints RUNLOG_PACKAGE and RUNLOG_OBJECT for the server's settings. With SUI_NETWORK=mainnet it's the Cup's run log
+// (Cup runs only, kept on a network that isn't reset): it prints CUP_LOG_PACKAGE and CUP_LOG_OBJECT instead.
 import fs from "node:fs";
 import { SuiGrpcClient } from "@mysten/sui/grpc";
 import { Transaction } from "@mysten/sui/transactions";
 import { Ed25519Keypair } from "@mysten/sui/keypairs/ed25519";
 import { normalizeSuiAddress } from "@mysten/sui/utils";
 import { refereeFromSeed } from "../server/ticket.mjs";
+import { signRecord } from "../server/runlog.mjs";
 
 const network = process.env.SUI_NETWORK || "testnet";
 const referee = refereeFromSeed(process.env.REFEREE_SEED);
@@ -55,4 +58,21 @@ setup.moveCall({ target: `${pkgId}::run_log::set_referee`, arguments: [setup.obj
 setup.transferObjects([setup.object(adminCap)], owner);
 await run(setup, "set referee + hand over AdminCap");
 
-console.log(JSON.stringify({ network, RUNLOG_PACKAGE: pkgId, RUNLOG_OBJECT: log, adminCap, owner, recorder: me }, null, 2));
+// A dry run of recording: a referee-signed Cup run for this log goes through; the same run signed for another log is
+// refused (EWrongLog, 3). Simulated only, so nothing is written to the log.
+const sample = (logId) => signRecord(referee, { log: logId, runId: "5a".repeat(16), player: owner, mode: "prize", week: 2975, name: "Dry run", ship: "Lofi",
+  meters: 300, nearMisses: 1, points: 350, durationMs: 60_000, steps: 3600, stardust: 0, livesUsed: 0, seed: "00".repeat(16), pathHash: "00".repeat(32), blobId: "", finishedMs: Date.now() });
+for (const [what, logId] of [["a referee-signed Cup run", log], ["the same run signed for another log", "0x" + "1".repeat(64)]]) {
+  const tx = new Transaction();
+  tx.setSender(me);
+  const { record, sig } = sample(logId);
+  tx.moveCall({ target: `${pkgId}::run_log::record`, arguments: [tx.object(log), tx.pure.vector("u8", [...Buffer.from(record, "hex")]), tx.pure.vector("u8", [...Buffer.from(sig, "hex")])] });
+  const r = await client.core.simulateTransaction({ transaction: tx, include: { effects: true, events: true } });
+  const t = r.Transaction || r.FailedTransaction;
+  const g = t.effects && t.effects.gasUsed;
+  console.error("dry run, " + what + ": " + (t.status && t.status.success ? "recorded (" + (t.events || []).map((e) => e.eventType.split("::").pop()).join(", ") + "), gas " +
+    (Number(BigInt(g.computationCost) + BigInt(g.storageCost) - BigInt(g.storageRebate)) / 1e9).toFixed(4) + " SUI" : "refused: " + JSON.stringify(t.status && t.status.error).slice(0, 160)));
+}
+
+const names = network === "mainnet" ? ["CUP_LOG_PACKAGE", "CUP_LOG_OBJECT"] : ["RUNLOG_PACKAGE", "RUNLOG_OBJECT"];
+console.log(JSON.stringify({ network, [names[0]]: pkgId, [names[1]]: log, adminCap, owner, recorder: me }, null, 2));

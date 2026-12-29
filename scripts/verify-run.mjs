@@ -1,20 +1,27 @@
 // Checks a Space Surf run for yourself: downloads its record from Walrus, checks the referee's signature, and replays
 // the run from its seed and the rocket's recorded path through the game's own rules (public/js/sim.js).
 //   node scripts/verify-run.mjs <Walrus blob id> [aggregator URL]
+// A Cup run's file is also kept by the game's server for over a year (Walrus testnet keeps files for about 50 days):
+//   node scripts/verify-run.mjs <run id, 32 hex> [site URL]
+// Either way the file is the referee's signed record, and its path hash and seed are in the run's record on Sui.
 import crypto from "node:crypto";
 import zlib from "node:zlib";
 import { createRequire } from "node:module";
 const Sim = createRequire(import.meta.url)("../public/js/sim.js");
 const { botCheck } = await import("../server/botcheck.mjs");
 
-const [blobId, agg = "https://aggregator.walrus-testnet.walrus.space"] = process.argv.slice(2);
-if (!blobId) { console.error("usage: node scripts/verify-run.mjs <blob id> [aggregator]"); process.exit(2); }
-const res = await fetch(agg.replace(/\/+$/, "") + "/v1/blobs/" + blobId);
-if (!res.ok) throw new Error("Walrus: HTTP " + res.status);
+const [blobId, where] = process.argv.slice(2);
+if (!blobId) { console.error("usage: node scripts/verify-run.mjs <blob id> [aggregator]  or  <run id> [site]"); process.exit(2); }
+const byRun = /^[0-9a-f]{32}$/.test(blobId);
+const url = byRun ? (where || "https://space-surf.vercel.app").replace(/\/+$/, "") + "/api/run/file?run=" + blobId
+  : (where || "https://aggregator.walrus-testnet.walrus.space").replace(/\/+$/, "") + "/v1/blobs/" + blobId;
+const res = await fetch(url);
+if (!res.ok) throw new Error((byRun ? "the game's server" : "Walrus") + ": HTTP " + res.status);
 const { record, sig } = await res.json();
 const pub = crypto.createPublicKey({ key: Buffer.concat([Buffer.from("302a300506032b6570032100", "hex"), Buffer.from(record.referee, "hex")]), format: "der", type: "spki" });
 const signed = crypto.verify(null, Buffer.from(JSON.stringify(record)), pub, Buffer.from(sig, "hex"));
 console.log("signed by the referee", record.referee.slice(0, 16) + "…:", signed ? "yes" : "NO");
+console.log("recorded in the run log " + String(record.runLog || "").slice(0, 12) + "… on Sui " + (record.runLogNetwork || record.network) + ": path hash " + String(record.pathHash || "").slice(0, 16) + "…, seed " + String(record.seed || "").slice(0, 16) + "…");
 if (!record.path) { console.log("this record has no path to replay"); process.exit(signed ? 0 : 1); }
 const raw = zlib.gunzipSync(Buffer.from(record.path, "base64"));
 const hashOk = crypto.createHash("sha256").update(raw).digest("hex") === record.pathHash;

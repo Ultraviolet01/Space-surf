@@ -350,7 +350,10 @@ so anyone can watch a run land on-chain without a wallet. The server pays for th
 and per day (`DEMO_RUNS_PER_IP`, default 30; `DEMO_RUNS_PER_DAY`, default 300).
 
 Anyone can check a run without trusting the server: `node scripts/verify-run.mjs <blob id>` downloads the record,
-checks the signature and the path's hash, and replays the run through the game's own rules.
+checks the signature and the path's hash, and replays the run through the game's own rules. For a Cup run,
+`node scripts/verify-run.mjs <run id>` does the same with the copy the server keeps for over a year (Walrus testnet
+keeps files for about 50 days); the file is signed by the referee, and its seed and path hash are in the run's
+record on mainnet, so the server can't hand back a different run.
 
 **Security audit:** the contracts and the referee were reviewed line by line on 28 December 2026. Three medium issues were found and fixed, nothing critical, and two low ones were fixed in a follow-up; findings, fixes and open items are in [SECURITY-AUDIT.md](SECURITY-AUDIT.md).
 
@@ -513,17 +516,25 @@ Walrus testnet keeps a file only for the epochs it was paid for (an epoch is a d
 | Record | Where | How long it lasts |
 |---|---|---|
 | Cruise Ranks, pilot records, quests, badges (`arcade`) | Sui testnet | Until the next testnet reset. The server keeps its own copy of the Ranks and quests in its database, so play goes on; the on-chain copy starts again after a reset. |
-| Every ranked run's record (`run_log`) | Sui testnet | Until the next testnet reset |
+| Cruise and demo runs' records (`run_log`) | Sui testnet | Until the next testnet reset |
+| **Cup runs' records** (`run_log`, the Cup's own copy) | **Sui mainnet** | Permanent: player, week, replayed points, seed and path hash, signed by the referee and checked by the contract |
 | Every run's replay file | Walrus testnet | 50 epochs, about 50 days (`WALRUS_RUN_EPOCHS`), or less if Walrus testnet is wiped |
+| Cup runs' replay files, a second copy | The server's database (`GET /api/run/file?run=<id>`) | Over a year; the same referee-signed file, checked against the path hash on mainnet by `scripts/verify-run.mjs <run id>` |
 | Weekly Ranks snapshots | Walrus testnet | 50 epochs, about 50 days (`WALRUS_SNAPSHOT_EPOCHS`) |
 | Cup weekly boards, bot reviews, used payments | The server's database (Upstash Redis) | Kept with no expiry; flagged Cup runs' paths 90 days |
 | Cup run fees, deposits and payouts (`RunBought`, `Deposited`, `WeekPaid` events) | **Sui mainnet** | Permanent |
 | Yeti roles (`yeti_rank`) | **Sui mainnet** | Permanent, under the NFT itself |
 
-So what the game treats as lasting is on mainnet: each Yeti's role and every LOFI movement, including who each week's
-prize went to (`WeekPaid` lists every winner and amount). A Cup week is reviewed and paid within days of ending, while
-its runs' replay files are still on Walrus. Making the run records permanent means moving them to Sui and Walrus
-mainnet, which costs SUI and WAL for every run ([Moving to mainnet later](#moving-to-mainnet-later)).
+So everything that decides or moves money is on mainnet: each Cup run's record (who flew, for which week, the
+replayed points), every LOFI movement, including who each week's prize went to (`WeekPaid` lists every winner and
+amount), and each Yeti's role. A testnet reset can't change or erase who won a Cup week: `scripts/cup-board.mjs`
+rebuilds any week's board from the mainnet records alone and checks it against the winners the server would pay.
+The Cup's run log is the same `run_log` contract as on testnet, published again on mainnet; the server sends Cup runs
+there (gas from the referee's mainnet address) and everything else to testnet. It is switched on by
+`CUP_LOG_PACKAGE` and `CUP_LOG_OBJECT`, published with `SUI_NETWORK=mainnet node scripts/deploy-runlog.mjs`; until
+those are set, Cup runs go to the testnet log, and `/api/config` shows which (`cupLog`). Cruise and demo records stay on
+testnet: making those permanent would cost SUI and WAL for every free run
+([Moving to mainnet later](#moving-to-mainnet-later)).
 
 ### If one network is down
 
@@ -581,7 +592,7 @@ sequenceDiagram
 | Contract tests | `move/tests/arcade_tests.move` (a full session, plus forged, replayed, wrong-Arcade and stolen tickets refused), `move/tests/fixtures.move` (tickets signed by the real server code, generated) |
 | Game, quests, UI | `public/js/` (`sim.js`: the gameplay rules, shared with the replay referee; `game.js`: drawing and steering; `boosts.js`: the boost card screen; `quests.js`, `ui.js`) |
 | Yeti perks, trait of the week, ranks | `public/js/perks.js` (shared by the game and the server); `move-rank/sources/yeti_rank.move` (lifetime ranks on mainnet, tests in `move-rank/tests/`); `server/rank.mjs` sends rank updates; `scripts/deploy-rank.mjs` publishes it |
-| Verify any run | `scripts/verify-run.mjs <blob id>`: downloads the record from Walrus, checks the signature and path hash, replays it, and runs the bot check |
+| Verify any run | `scripts/verify-run.mjs <blob id>`: downloads the record from Walrus, checks the signature and path hash, replays it, and runs the bot check (`<run id>` for a Cup run's copy kept by the server) |
 | Cup bot check and review | `server/botcheck.mjs` (how the rocket moves step to step); `POST /api/prize/review` and `GET /api/prize/trace` in `server/core.mjs`; the review panel in `public/prize.html`; tests in `test/botcheck.test.mjs` and `test/prize.test.mjs`, with `test/hands.mjs` flying runs on copies of the game's keyboard, mouse and touch steering |
 | Sui wallets (connect, sign, transactions, reads) | `public/js/wallet.js`, with `public/vendor/sui.js` built from the official SDK (`src/sui-browser.mjs`) |
 | Referee API, tickets, Walrus | `server/core.mjs`, `server/ticket.mjs` (BCS ticket), `server/sui.mjs` (sign-in check), `server/walrus.mjs`, `server/board.mjs` (reads the Ranks from Sui) |
@@ -598,7 +609,7 @@ that last about 50 days, not permanent ones ([what's permanent and what isn't](#
 - **Contract:** `sui move test` in `move/`: a full session and every refusal, using tickets signed by the server's own
   code (`move/tests/fixtures.move`, regenerated by `npm run gen` and checked by `npm test`).
 - **Yeti ranks:** `sui move test` in `move-rank/`: the points formula and the 35 role names, ranks follow the Yeti, numbers never go down, only the recorder writes.
-- **JavaScript:** `npm test` (69 tests): API, the replay referee (honest, edited and invented paths), boost cards and
+- **JavaScript:** `npm test` (71 tests): API, the replay referee (honest, edited and invented paths), boost cards and
   rerolls, sign-in with real Sui signatures, tickets (BCS round trip), Walrus client, storage, Vercel entry, quests and
   badges, the Cup's bot check (runs flown on copies of the game's keyboard, mouse and touch code are never flagged; the
   autopilot always is) and its review (only the admin key's wallet decides; flagged winners hold the payout).
@@ -608,7 +619,9 @@ that last about 50 days, not permanent ones ([what's permanent and what isn't](#
   count and are recorded; files are stored later under the same ids), Sui for the run log (records set aside after 8
   tries, then sent once with `/api/ops/retry`), the database (a clear 503, and the run the game sends again counts
   once, also when the database dies half-way), 40 runs landing on one board at once, slow and failing database
-  calls, and a wrong network, wrong object or empty gas wallet (the health check fails loudly).
+  calls, a wrong network, wrong object or empty gas wallet (the health check fails loudly), and two server instances
+  checking the database at once (each reads back its own probe). `test/prize.test.mjs` checks that Cup runs go to the
+  Cup's mainnet log and Cruise runs to testnet, and that a Cup run's kept file matches its mainnet path hash.
 - **Live:** [`/api/health`](https://space-surf.vercel.app/api/health), run every 6 hours by the
   [Live health workflow](https://github.com/Ultraviolet01/Space-surf/actions/workflows/health.yml);
   `node scripts/ops.mjs walrus-drill` (a real upload and read-back on Walrus testnet through a publisher outage) and
@@ -661,6 +674,16 @@ cd move-log && sui move build --dump-bytecode-as-base64 -e testnet > ../runlog-p
 OWNER=0x<your address> node scripts/deploy-runlog.mjs runlog-pkg.json   # needs REFEREE_SEED in the environment
 ```
 Set the printed `RUNLOG_PACKAGE` and `RUNLOG_OBJECT` on Vercel and redeploy. Contract tests: `cd move-log && sui move test`.
+
+**The Cup's run log (Sui mainnet).** The same package, published again on mainnet for Cup runs only, so the records
+that decide the LOFI prize are on a network that isn't reset. The referee's mainnet address publishes it and pays for
+each Cup record (it already pays for Yeti roles there):
+```sh
+cd move-log && sui move build --dump-bytecode-as-base64 -e mainnet > ../runlog-mainnet-pkg.json && cd ..
+SUI_NETWORK=mainnet OWNER=0x<admin address> node scripts/deploy-runlog.mjs runlog-mainnet-pkg.json
+```
+It ends with two dry runs on the new log (a referee-signed Cup record goes through; one signed for another log is
+refused) and prints `CUP_LOG_PACKAGE` and `CUP_LOG_OBJECT`: set them on Vercel and redeploy.
 
 ## Deploy on Vercel
 1. Import the repo in Vercel. `vercel.json` already sets it up: no framework, no build, static files from `public/`,

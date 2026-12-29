@@ -41,7 +41,7 @@ const PILOTS = ["rocket"];
 const YETI_RE = /^yeti([1-9][0-9]{0,4})$/;
 
 // newSeed: each run's world. Random in the game; tests pass a fixed sequence, so their runs are the same every time.
-export function createApp({ store, secret, now = Date.now, env = process.env, walrus = null, sui = undefined, lofi = undefined, prize = undefined, fetchImpl = (...a) => fetch(...a), replay = Sim.replay, recorder = undefined, yetiRanks = undefined, mainnet = undefined,
+export function createApp({ store, secret, now = Date.now, env = process.env, walrus = null, sui = undefined, lofi = undefined, prize = undefined, fetchImpl = (...a) => fetch(...a), replay = Sim.replay, recorder = undefined, yetiRanks = undefined, mainnet = undefined, cupRecorder = undefined,
   newSeed = () => crypto.randomBytes(16).toString("hex"), defer = (p) => { p.catch((e) => console.error("background", e.message)); } }) {
   if (!secret) throw new Error("SESSION_SECRET is required");
   // Sui settings: the network players sign in on, and the arcade contract that keeps the on-chain Ranks
@@ -59,6 +59,18 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
   // own Sui address. Off until RUNLOG_PACKAGE and RUNLOG_OBJECT are set.
   const LOG = { package: env.RUNLOG_PACKAGE || "", object: env.RUNLOG_OBJECT || "" };
   const LOG_ON = !!(referee && LOG.package && LOG.object);
+  // The Cup's run log: the same contract published again on Sui mainnet, for Cup runs only. The records that decide who
+  // wins LOFI (paid on mainnet) then stay on a network that isn't reset; Cruise and demo runs stay on the testnet log.
+  // Off until CUP_LOG_PACKAGE and CUP_LOG_OBJECT are set (and the run log is on): Cup runs then go to the testnet log.
+  const CUP_LOG = { package: env.CUP_LOG_PACKAGE || "", object: env.CUP_LOG_OBJECT || "" };
+  const CUP_ON = LOG_ON && !!(CUP_LOG.package && CUP_LOG.object);
+  const MAIN_EXPLORER = env.SUI_MAINNET_EXPLORER || "https://suiscan.xyz/mainnet";
+  // Where a run is recorded: { kind: "cup" | "run", network, object }
+  const logTarget = (full) => (CUP_ON && full && full.mode === "prize" ? { kind: "cup", network: "mainnet", object: CUP_LOG.object } : { kind: "run", network: NETWORK, object: LOG.object });
+  const explorerOf = (net) => (net === NETWORK ? EXPLORER : net === "mainnet" ? MAIN_EXPLORER : "https://suiscan.xyz/" + net);
+  // Cup runs keep their replay file here as well (Walrus testnet keeps files for about 50 days): GET /api/run/file
+  const keepsFile = (full) => !!full && full.mode === "prize";
+  const FILE_DAYS = 400;
   const RUN_EPOCHS = Number(env.WALRUS_RUN_EPOCHS || 50);   // how long Walrus keeps each run's record (testnet epochs are a day)
   // A Sui client is only needed to check zkLogin sign-ins; made on first use
   let clientP = sui === undefined ? null : Promise.resolve(sui);
@@ -66,6 +78,9 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
   let recorderP = recorder === undefined ? null : Promise.resolve(recorder);
   const getRecorder = () => (!LOG_ON ? Promise.resolve(null) : (recorderP ||= suiClient(NETWORK, SUI_RPC).then((c) =>
     (c ? suiRecorder({ client: c, seedHex: env.REFEREE_SEED, packageId: LOG.package, logId: LOG.object }) : null))));
+  let cupRecP = cupRecorder === undefined ? null : Promise.resolve(cupRecorder);
+  const getCupRecorder = () => (!CUP_ON ? Promise.resolve(null) : (cupRecP ||= getMainnet().then((c) =>
+    (c ? suiRecorder({ client: c, seedHex: env.REFEREE_SEED, packageId: CUP_LOG.package, logId: CUP_LOG.object }) : null))));
   // Lofi the Yeti holdings (Mystic Yetis and LOFI) are read from Sui mainnet, whatever network the game runs on
   let lofiP = lofi === undefined ? null : Promise.resolve(lofi);
   // mainnet client for zkLogin review signatures (tests that pass their own `sui` get that instead: no network)
@@ -201,6 +216,7 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
   const config = async () => ({ prize: PRIZE.package && PRIZE.pool ? prizeConf() : null, network: NETWORK, rpc: SUI_RPC || null, package: PACKAGE || null, arcade: ARCADE || null, explorer: EXPLORER,
     walrus: store_.enabled, walrusAggregator: store_.url("x") ? store_.url("x").slice(0, -2) : null, onChain: ON_CHAIN,
     runLog: LOG_ON ? { package: LOG.package, object: LOG.object } : null, traitOfWeek: weeklyTrait(),
+    cupLog: CUP_ON ? { network: "mainnet", package: CUP_LOG.package, object: CUP_LOG.object, explorer: MAIN_EXPLORER } : null,
     yetiRanks: RANK_ON ? { network: "mainnet", package: RANK.package, object: RANK.object } : null, ranks: Perks.RANKS });
   const weeklyTrait = () => {
     const week = Quests.weekNumber(now()), list = Perks.traitsOfWeek(week);
@@ -492,7 +508,8 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
   }
   // A run's Walrus file, signed by the referee: the same fields always give the same bytes (and so the same blob id)
   function docBytes(fields) {
-    const doc = { v: 2, game: "space-surf", network: NETWORK, arcade: ARCADE || null, runLog: LOG.object || null, ...fields,
+    const tg = logTarget(fields);
+    const doc = { v: 2, game: "space-surf", network: NETWORK, arcade: ARCADE || null, runLog: tg.object || null, ...(tg.kind === "cup" ? { runLogNetwork: tg.network } : {}), ...fields,
       pathFormat: fields.path ? "gzip, then 2 signed bytes per 1/60 s step: the rocket's move along x and y in hundredths; the pair (-128, n) is a boost card action (0-2 pick, 3 skip, 4 reroll). Replay with public/js/sim.js under the record's rules version" : undefined,
       referee: referee.publicHex };
     const sig = crypto.sign(null, Buffer.from(JSON.stringify(doc)), referee.privateKey).toString("hex");
@@ -526,7 +543,7 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
     const got = await storeDoc(runFields(e.full));
     if (!got) return false;
     if (got !== e.blobId) console.error("walrus: stored as " + got + ", planned " + e.blobId);
-    await mutate(store, "log/" + runHex, (v) => ({ ...v, stored: true, full: v.full ? { ...v.full, path: null } : v.full }), e);
+    await mutate(store, "log/" + runHex, (v) => ({ ...v, stored: true, full: v.full && !keepsFile(v.full) ? { ...v.full, path: null } : v.full }), e);
     await mutate(store, "upq", (q) => q.filter((x) => x !== runHex), []);
     return true;
   }
@@ -535,7 +552,7 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
     if (entry.blobId) { if (entry.stored === false) defer(uploadRun(runHex)); return entry.blobId; }
     const blobId = await storeDoc({ ...extra, ...entry.full, finishedAt: new Date(entry.full.finishedMs).toISOString() });
     // Once the path is on Walrus the server's own copy isn't needed (only its hash is kept)
-    if (blobId) await mutate(store, "log/" + runHex, (v) => (v.blobId ? undefined : { ...v, blobId, full: { ...v.full, path: null } }), entry);
+    if (blobId) await mutate(store, "log/" + runHex, (v) => (v.blobId ? undefined : { ...v, blobId, full: keepsFile(v.full) ? v.full : { ...v.full, path: null } }), entry);
     return blobId;
   }
   // Records queued runs on Sui: one flush at a time, up to 10 runs in one transaction
@@ -562,25 +579,36 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
           b.e.blobId = (await plannedBlob(b.runHex, b.e)) || (await runBlob(b.runHex, b.e));
           if ((await store.read("log/" + b.runHex)).value?.stored === false) defer(uploadRun(b.runHex));
         }));
-        const signed = batch.map(({ e }) => signRecord(referee, { ...e.full, log: LOG.object, blobId: e.blobId || "" }));
-        const done = new Map();   // runHex -> digest ("" for a run the log already had)
-        try {
-          if (batch.length) { const d = await rcd.submit(signed); batch.forEach((b) => done.set(b.runHex, d)); }
-        } catch (err) {
-          // One bad run mustn't hold up the rest: try them one by one
-          console.error("runlog", err.message);
-          for (let i = 0; i < batch.length; i++) {
-            try { done.set(batch[i].runHex, await rcd.submit([signed[i]])); }
-            catch (e1) {
-              if (/EAlreadyRecorded|abort.*\b4\b|MoveAbort.*, 4\)/.test(e1.message)) done.set(batch[i].runHex, "");
-              else await mutate(store, "log/" + batch[i].runHex, (v) => ({ ...v, tries: (v.tries || 0) + 1, error: e1.message.slice(0, 300) }), batch[i].e);
+        const done = new Map();   // runHex -> { digest ("" for a run the log already had), network, log }
+        // One transaction per log: Cup runs to the Cup's run log on mainnet (when it's set up), the rest to the testnet log
+        for (const kind of ["run", "cup"]) {
+          const group = batch.filter((b) => logTarget(b.e.full).kind === kind);
+          if (!group.length) continue;
+          const tg = logTarget(group[0].e.full);
+          const rc = kind === "cup" ? await getCupRecorder().catch(() => null) : rcd;
+          const signed = group.map(({ e }) => signRecord(referee, { ...e.full, log: tg.object, blobId: e.blobId || "" }));
+          const mark = (b, digest) => done.set(b.runHex, { digest, network: tg.network, log: tg.object });
+          const send = (items) => (rc ? rc.submit(items) : Promise.reject(new Error("No Sui " + tg.network + " client for the run log")));
+          try {
+            const d = await send(signed); group.forEach((b) => mark(b, d));
+          } catch (err) {
+            // One bad run mustn't hold up the rest: try them one by one
+            console.error("runlog", tg.network, err.message);
+            for (let i = 0; i < group.length; i++) {
+              try { mark(group[i], await send([signed[i]])); }
+              catch (e1) {
+                if (/EAlreadyRecorded|abort.*\b4\b|MoveAbort.*, 4\)/.test(e1.message)) mark(group[i], "");
+                else await mutate(store, "log/" + group[i].runHex, (v) => ({ ...v, tries: (v.tries || 0) + 1, error: e1.message.slice(0, 300) }), group[i].e);
+              }
             }
           }
         }
-        for (const [runHex, digest] of done) {
-          // The path stays only while its file is still to be stored on Walrus
-          await mutate(store, "log/" + runHex, (v) => ({ ...v, digest, recordedAt: now(), full: v.full && v.stored !== false ? { ...v.full, path: null } : v.full }), {});
-          await expire("log/" + runHex, 180 * DAY_S);   // GET /api/run/onchain answers for half a year
+        for (const [runHex, d] of done) {
+          // The path stays only while its file is still to be stored on Walrus, or for a Cup run (kept here too)
+          const v = await mutate(store, "log/" + runHex, (v) => ({ ...v, digest: d.digest, network: d.network, runLog: d.log, recordedAt: now(),
+            full: v.full && v.stored !== false && !keepsFile(v.full) ? { ...v.full, path: null } : v.full }), {});
+          // GET /api/run/onchain answers for half a year; a Cup run's file is kept for over a year
+          await expire("log/" + runHex, (keepsFile(v.full) ? FILE_DAYS : 180) * DAY_S);
         }
         recorded += [...done.values()].length;
         // Off the queue: recorded runs, and runs that failed 8 times (kept, with their error, for a look by hand)
@@ -607,10 +635,21 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
     if (LOG_ON && e.digest === null && (e.tries || 0) < 8) defer(flushLog());
     const stored = !!e.blobId && e.stored !== false;
     if (e.stored === false && e.digest !== null && now() - (e.recordedAt || 0) > 45_000) defer(uploadRun(run));   // a stalled upload: try again
+    // where it went (runs recorded before the Cup's log existed went to the testnet log), or where it will go
+    const tg = e.network ? { network: e.network, object: e.runLog } : e.digest !== null ? { network: NETWORK, object: LOG.object } : logTarget(e.full);
     return { run, state: !LOG_ON ? "off" : e.digest !== null ? "recorded" : (e.tries || 0) >= 8 ? "failed" : "queued",
-      digest: e.digest || null, txUrl: e.digest ? EXPLORER + "/tx/" + e.digest : null, blobId: e.blobId || null, blobUrl: stored ? store_.url(e.blobId) : null,
-      fileState: !e.blobId ? "none" : stored ? "stored" : "uploading",
-      runLog: LOG.object || null, network: NETWORK };
+      digest: e.digest || null, txUrl: e.digest ? explorerOf(tg.network) + "/tx/" + e.digest : null, blobId: e.blobId || null, blobUrl: stored ? store_.url(e.blobId) : null,
+      fileState: !e.blobId ? "none" : stored ? "stored" : "uploading", file: e.full && e.full.path && keepsFile(e.full) ? "/api/run/file?run=" + run : null,
+      runLog: tg.object || null, network: tg.network };
+  }
+  // GET /api/run/file?run=<id>: a Cup run's replay file, signed by the referee: the same record as on Walrus, kept here
+  // for over a year (Walrus testnet keeps files for about 50 days). Check it with scripts/verify-run.mjs <run id>.
+  async function runFile(req) {
+    const run = new URL(req.url).searchParams.get("run") || "";
+    if (!/^[0-9a-f]{32}$/.test(run)) throw new HttpError(400, "Bad run");
+    const e = (await store.read("log/" + run)).value;
+    if (!e || !e.full || !e.full.path || !keepsFile(e.full)) throw new HttpError(404, "The server doesn't keep that run's file: Cup runs only (other runs are on Walrus)");
+    return new Response(docBytes(runFields(e.full)), { headers: { "content-type": "application/json", "cache-control": "public, max-age=3600", "access-control-allow-origin": "*" } });
   }
   // Vercel Cron (daily) and anyone holding CRON_SECRET: record whatever is still queued
   // ---- lifetime Yeti ranks ----
@@ -724,10 +763,11 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
     const readList = async (key) => (await store.read(key)).value || [];
     const checks = await Promise.all([
       t("database", async () => {
-        const n = crypto.randomUUID();
-        await store.put("ops/probe", { n, at: now() });
-        const back = (await store.read("ops/probe")).value;
-        await expire("ops/probe", DAY_S);
+        // A key of its own each time: two checks at once can't read each other's probe (a false "fail")
+        const n = crypto.randomUUID(), key = "ops/probe/" + n;
+        await store.put(key, { n, at: now() });
+        const back = (await store.read(key)).value;
+        await expire(key, 300);
         if (!back || back.n !== n) return { status: "fail", detail: "Wrote a probe key but read back something else" };
         return { status: "ok", detail: (store.kind === "redis" ? "Upstash Redis" : "The database") + ": wrote a key and read it back" };
       }),
@@ -780,10 +820,12 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
         const objects = [];
         if (PRIZE.package && PRIZE.pool) objects.push({ label: "Cup prize pool", id: PRIZE.pool, type: PRIZE.package + "::prize::Pool<" + PRIZE.coin + ">" });
         if (RANK_ON) objects.push({ label: "Yeti roles", id: RANK.object, type: RANK.package + "::yeti_rank::YetiRanks" });
+        if (CUP_ON) objects.push({ label: "Cup run log", id: CUP_LOG.object, type: CUP_LOG.package + "::run_log::RunLog" });
         if (!objects.length) return { status: "off", detail: "Nothing on mainnet is set up" };
         const c = await getMainnet();
         if (!c) return { status: "off", detail: "No Sui mainnet client" };
-        return chainCheck(c, "mainnet", objects, RANK_ON ? { label: "the referee (Yeti role gas)", address: await refereeAddress() } : null);
+        const gas = [RANK_ON && "Yeti role", CUP_ON && "Cup run log"].filter(Boolean).join(" and ");
+        return chainCheck(c, "mainnet", objects, gas ? { label: "the referee (" + gas + " gas)", address: await refereeAddress() } : null);
       }, 10000),
       t("cup-prize", async () => {
         const pz = await getPrize();
@@ -1147,6 +1189,7 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
     "POST /api/run/demo": startDemo,
     "POST /api/run/seal": sealRun,
     "GET /api/run/onchain": runOnchain,
+    "GET /api/run/file": runFile,
     "GET /api/runlog/flush": cronFlush,
     "GET /api/quests": getQuests,
     "POST /api/quests/pin": pinBadge,
