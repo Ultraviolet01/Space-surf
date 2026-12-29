@@ -185,9 +185,11 @@ ok(!/Recorded on Sui/.test(await page.locator("#goLog").innerText()), "the unsen
 await shot("07d-run-kept");
 await page.unroute("**/api/run/finish");
 await page.evaluate(() => window.dispatchEvent(new Event("online")));
-await page.waitForFunction(() => !localStorage.getItem("skimlarkUnsent"), null, { timeout: 15000 }).catch(() => {});
-const chip = await page.locator("#pilotChipText").innerText().catch(() => "");
-ok(!(await page.evaluate(() => localStorage.getItem("skimlarkUnsent"))) && /your last run arrived/.test(chip), "back online, the kept run is sent by itself: " + chip);
+await page.waitForFunction(() => !localStorage.getItem("skimlarkUnsent") && /your last run arrived/.test(document.getElementById("goRank").textContent), null, { timeout: 20000 }).catch(() => {});
+const arrived = (await page.locator("#goRank").innerText()).replace(/\n/g, " ");
+ok(!(await page.evaluate(() => localStorage.getItem("skimlarkUnsent"))) && /your last run arrived, \d+ pts/.test(arrived), "back online, the kept run is sent by itself and its card says so: " + arrived);
+await page.waitForFunction(() => /Recorded on Sui/.test(document.getElementById("goLog").textContent), null, { timeout: 20000 }).catch(() => {});
+ok(/Recorded on Sui/.test(await page.locator("#goLog").innerText()), "and links its own record on Sui");
 for (let i = 0; i < 40 && logged.length < 2; i++) await page.waitForTimeout(250);
 ok(logged.length === 2, "the kept run was counted and recorded once (" + logged.length + " runs on the run log)");
 

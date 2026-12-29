@@ -915,7 +915,7 @@
         // The rocket's recorded path goes with the result: the server replays it and keeps its own numbers
         return packPath(result.path).then(p => {
           sending = { body: { runId, path: p.data, z: p.z, meters: result.meters, durationMs: result.durationMs, nearMisses: result.nearMisses || 0 },
-            token: S.token, mode: S.runMode, at: Date.now() };
+            token: S.token, mode: S.runMode, at: Date.now(), card: run };
           return apiCall("/run/finish", sending.body, S.token);
         });
       })
@@ -970,8 +970,12 @@
         try {
           const r = await apiCall("/run/finish", u.body, u.token);
           dropUnsent(u.body.runId);
-          if (r && r.status === "validated") flashChip((u.mode === "prize" ? "Cup" : "Ranks") + ": your last run arrived, " + r.points.toLocaleString() + " pts",
-            "A run that couldn't be sent earlier reached the server");
+          if (r && r.status === "validated") {
+            const said = (u.mode === "prize" ? "Cup" : "Ranks") + ": your last run arrived, " + r.points.toLocaleString() + " pts" + (r.rank ? ", rank " + r.rank : "");
+            // its game-over card still up: the card says so, with its record links; otherwise a note on the pilot chip
+            if (u.card === S.runCounter && game.state === "dead") { goStatus([said, "good", r.rank]); trackOnchain(r.onchain); }
+            else flashChip(said, "A run that couldn't be sent earlier reached the server");
+          }
         } catch (e) {
           if (sendLater(e)) break;   // still no answer: try again later
           dropUnsent(u.body.runId);   // refused for good (expired, say): nothing more to do
