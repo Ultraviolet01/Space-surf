@@ -802,6 +802,20 @@ export function createApp({ store, secret, now = Date.now, env = process.env, wa
           detail: q.length + " run(s) waiting to be recorded on Sui" + (q.length ? ", the oldest for " + ago(age) : "") + "; " + failed.length +
             " gave up after 8 tries" + (failed.length ? " (POST /api/ops/retry sends them again)" : "") };
       }),
+      // Where Cup runs are recorded. The Cup's records decide who wins LOFI, so with the Cup set up and its mainnet run
+      // log not configured this fails loudly, rather than Cup runs going to the testnet log without anyone noticing.
+      t("cup-log", async () => {
+        if (!(PRIZE.package && PRIZE.pool)) return { status: "off", detail: "The Cup isn't set up (PRIZE_PACKAGE, PRIZE_POOL)" };
+        if (!LOG_ON) return { status: "off", detail: "The run log is off (RUNLOG_PACKAGE, RUNLOG_OBJECT, REFEREE_SEED)" };
+        const id = (x) => x.slice(0, 10) + "…" + x.slice(-6);
+        if (!CUP_ON) {
+          const missing = ["CUP_LOG_PACKAGE", "CUP_LOG_OBJECT"].filter((k) => !env[k]).join(" and ");
+          return { status: "fail", network: NETWORK, object: LOG.object,
+            detail: "Cup runs would be recorded on the " + NETWORK + " run log, not on mainnet: " + missing + " not set (TECHNICAL.md, the Cup's run log)" };
+        }
+        return { status: "ok", network: "mainnet", package: CUP_LOG.package, object: CUP_LOG.object,
+          detail: "Cup runs are recorded on Sui mainnet, in run log " + id(CUP_LOG.object) + " (package " + id(CUP_LOG.package) + "); Cruise and demo runs on " + NETWORK };
+      }),
       t("yeti-roles", async () => {
         if (!RANK_ON) return { status: "off", detail: "Yeti roles on mainnet are off (RANK_PACKAGE, RANK_OBJECT)" };
         const q = await readList("rankq");

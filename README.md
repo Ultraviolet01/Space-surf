@@ -181,7 +181,7 @@ demo records that a testnet reset or Walrus expiry (about 50 days) can wipe ([de
 ```
 npm install
 npm run dev              # http://localhost:3000
-npm test                 # 72 tests: the referee, the Cup, sign-in, Walrus, storage, quests, failure drills
+npm test                 # 73 tests: the referee, the Cup, sign-in, Walrus, storage, quests, failure drills
 npm run test:browser     # plays the real game in Chromium
 ```
 

@@ -1,7 +1,10 @@
 #!/usr/bin/env node
 // Operations from a terminal (OPERATIONS.md is the runbook).
 //
-//   node scripts/ops.mjs health [--site URL] [--summary FILE]   every live check, one line each; exits 1 if one fails
+//   node scripts/ops.mjs health [--site URL] [--summary FILE] [--expect-cup-log ID]
+//                                                                every live check, one line each; exits 1 if one fails.
+//                                                                Also shows where /api/config says Cup runs are recorded;
+//                                                                with --expect-cup-log, fails unless it's that mainnet log
 //   node scripts/ops.mjs failed                                  run records the run log gave up on, with their errors *
 //   node scripts/ops.mjs retry                                   sends those again, then runs the queue job now *
 //   node scripts/ops.mjs flush                                   runs the daily queue job now (run log, Walrus, Yeti roles) *
@@ -47,6 +50,24 @@ async function health() {
       "\n\nWhat to do for each: [OPERATIONS.md](../blob/main/OPERATIONS.md)\n");
   }
   if (h.status === "fail") process.exitCode = 1;
+  await cupLogConfig(summary);
+}
+
+// What the live site's own config says about the Cup's run log (the game and the game-over card use the same answer)
+async function cupLogConfig(summary) {
+  const expect = (opt("expect-cup-log", "") || "").toLowerCase();
+  let line, ok = true;
+  try {
+    const c = (await api("GET", "/api/config")).body || {};
+    const log = c.cupLog;
+    if (log && log.network === "mainnet") line = "Cup runs are recorded on Sui " + log.network + ", run log " + log.object + " (package " + log.package + ")";
+    else { line = "Cup runs are NOT recorded on mainnet: /api/config has no cupLog, so they go to the " + (c.network || "?") + " run log"; ok = !c.prize; }
+    if (expect && (!log || log.network !== "mainnet" || String(log.object).toLowerCase() !== expect)) { ok = false; line += "; expected the mainnet run log " + expect; }
+  } catch (e) { line = "couldn't read " + SITE + "/api/config: " + e.message; ok = false; }
+  console.log((ok ? " ✓ " : " ✗ ") + "config".padEnd(15) + " " + (ok ? "ok  " : "fail") + "           " + line);
+  if (process.env.GITHUB_ACTIONS && !ok) console.log("::error title=cup-log config::" + line);
+  if (summary) fs.appendFileSync(summary, "\n**" + SITE + "/api/config:** " + (ok ? "✓ " : "✗ ") + line + "\n");
+  if (!ok) process.exitCode = 1;
 }
 
 async function failed() {

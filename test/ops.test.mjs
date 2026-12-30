@@ -95,7 +95,7 @@ test("health: every outside service is checked, and all green once the daily job
   const walrus = walrusStub(), recorder = recorderStub();
   const s = setup({ walrus, recorder });
   const first = await s.health();
-  assert.deepEqual(first.checks.map((c) => c.name), ["database", "walrus", "walrus-uploads", "run-log", "yeti-roles", "sui-testnet", "sui-mainnet", "cup-prize", "daily-jobs"]);
+  assert.deepEqual(first.checks.map((c) => c.name), ["database", "walrus", "walrus-uploads", "run-log", "cup-log", "yeti-roles", "sui-testnet", "sui-mainnet", "cup-prize", "daily-jobs"]);
   assert.equal(first.by["daily-jobs"].status, "warn");   // nothing has run yet
   assert.equal((await s.call("GET", "/api/runlog/flush", null, CRON)).status, 200);
   assert.equal((await s.call("POST", "/api/snapshot", null, CRON)).status, 200);
@@ -107,11 +107,27 @@ test("health: every outside service is checked, and all green once the daily job
   assert.match(h.by["sui-testnet"].detail, /run log found; the referee \(run log gas\) has 5\.000 SUI/);
   assert.match(h.by["sui-mainnet"].detail, /Cup prize pool, Yeti roles, Cup run log found; the referee \(Yeti role and Cup run log gas\) has 5\.000 SUI/);
   assert.match(h.by["cup-prize"].detail, /closed until the pool is funded/);
+  assert.equal(h.by["cup-log"].network, "mainnet"); assert.equal(h.by["cup-log"].object, CUPLOG.object);
+  assert.match(h.by["cup-log"].detail, /Cup runs are recorded on Sui mainnet, in run log 0xc7c7c7c7…c7c7c7 \(package 0xc8c8c8c8…c8c8c8\); Cruise and demo runs on testnet/);
   assert.equal(h.by["sui-testnet"].chainId, CHAIN_IDS.testnet);
   // anyone may look (no secrets in it); answers are reused for a minute; only the cron secret forces a fresh one
   const pub = await s.call("GET", "/api/health");
   assert.equal(pub.status, 200); assert.equal(pub.body.status, "ok");
   assert.doesNotMatch(JSON.stringify(pub.body), /cron-secret|11111111/);
+});
+
+test("health: with the Cup set up and its mainnet run log not configured, the check fails instead of Cup runs going to testnet unnoticed", async () => {
+  const noCup = { ...ENV }; delete noCup.CUP_LOG_OBJECT;
+  const s = setup({ env: noCup, walrus: walrusStub(), recorder: recorderStub() });
+  const h = await s.health();
+  assert.equal(h.status, "fail"); assert.equal(h.http, 503);
+  assert.equal(h.by["cup-log"].status, "fail"); assert.equal(h.by["cup-log"].network, "testnet");
+  assert.match(h.by["cup-log"].detail, /Cup runs would be recorded on the testnet run log, not on mainnet: CUP_LOG_OBJECT not set/);
+  assert.equal((await s.call("GET", "/api/config")).body.cupLog, null);
+  // and with no Cup at all, there's nothing to record
+  const noPrize = { ...ENV }; for (const k of ["PRIZE_PACKAGE", "PRIZE_POOL", "CUP_LOG_PACKAGE", "CUP_LOG_OBJECT"]) delete noPrize[k];
+  const off = await setup({ env: noPrize, walrus: walrusStub(), recorder: recorderStub() }).health();
+  assert.equal(off.by["cup-log"].status, "off");
 });
 
 test("health: two server instances checking the same database at the same moment don't read each other's probe", async () => {
