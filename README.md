@@ -24,6 +24,7 @@ kept on Sui mainnet under the NFT itself, so the rank goes with the Yeti when it
 | **Operations** | Live health of every outside service at [`/api/health`](https://space-surf.vercel.app/api/health), checked every 6 hours ([Live health workflow](https://github.com/Ultraviolet01/Space-surf/actions/workflows/health.yml)); [runbook: what to do when something fails](OPERATIONS.md) |
 | **Package / Arcade object** | `0x4630841d68a3e999abb75d76b4377d71931f9e51745f2a9f7e81607d6cba7bc5` / `0x63e151cfd98d69a017fec1e8aba90872eceb10c00c834bc7f5ed4aadd1169b72` |
 | **Run log (every ranked and demo run)** | package `0x635c614ecc78b668758bb88e40f7a44d296f04f1504ece6b4d5091b48b367d92`, RunLog object [`0x857fc9a4…5333fa`](https://suiscan.xyz/testnet/object/0x857fc9a43663b515c0adeb75f6eea7f9ca27103289aead927ecb343dbe5333fa), recorded by `0x7298a86b…1df405` |
+| **Cup run log (Sui mainnet)** | Package [`0x06b50143…b2323c`](https://suiscan.xyz/mainnet/object/0x06b50143adbd5fce767ca5fefeb45aced2f7fd00ca11c60f3c33333417b2323c), run log [`0xe2762365…7914bb`](https://suiscan.xyz/mainnet/object/0xe2762365e90be44e92b14acdd6dda8a5897222b586cdde90c50fa2c92e7914bb) (`move-log/`, `run_log`, the same contract as the testnet run log): every Cup run, recorded where it can't be reset |
 | **Yeti roles (Sui mainnet)** | Package [`0x982763fd…07b467`](https://suiscan.xyz/mainnet/object/0x982763fd9e8c7f7bb05bd7cc406f92bef76033040b17ecb8388d4a746507b467), records object [`0xa5b93163…c26131`](https://suiscan.xyz/mainnet/object/0xa5b93163fa12073d885bee34d2de6c1aa81b04ee7e0ca2452a3c5a3cf6c26131) (`move-rank/`, `yeti_rank`): each Yeti's 35-role lifetime record, keyed by the NFT's object id |
 | **LOFI Cup prize pool (Sui mainnet)** | package `0x2d28129a3fd0758c8479132a0817b14d0e3f008004629eeb3c70e0dc28e5e38d`, pool `0xaeb516b1f79af13336ea72cb9d40dbed40a9e095f5716b4e00587e0cfe62197c` |
 
@@ -531,8 +532,9 @@ amount), and each Yeti's role. A testnet reset can't change or erase who won a C
 rebuilds any week's board from the mainnet records alone and checks it against the winners the server would pay.
 The Cup's run log is the same `run_log` contract as on testnet, published again on mainnet; the server sends Cup runs
 there (gas from the referee's mainnet address) and everything else to testnet. It is switched on by
-`CUP_LOG_PACKAGE` and `CUP_LOG_OBJECT`, published with `SUI_NETWORK=mainnet node scripts/deploy-runlog.mjs`; until
-those are set, Cup runs go to the testnet log, and `/api/config` shows which (`cupLog`). Cruise and demo records stay on
+`CUP_LOG_PACKAGE` and `CUP_LOG_OBJECT` (published on 30 December 2026, [run log
+`0xe2762365…7914bb`](https://suiscan.xyz/mainnet/object/0xe2762365e90be44e92b14acdd6dda8a5897222b586cdde90c50fa2c92e7914bb); without them Cup runs go to the testnet log),
+and `/api/config` shows which (`cupLog`). Cruise and demo records stay on
 testnet: making those permanent would cost SUI and WAL for every free run
 ([Moving to mainnet later](#moving-to-mainnet-later)).
 
@@ -683,9 +685,9 @@ cd move-log && sui move build --dump-bytecode-as-base64 -e mainnet > ../runlog-m
 SUI_NETWORK=mainnet OWNER=0x<admin address> node scripts/deploy-runlog.mjs runlog-mainnet-pkg.json
 ```
 It ends with two dry runs on the new log (a referee-signed Cup record goes through; one signed for another log is
-refused) and prints `CUP_LOG_PACKAGE` and `CUP_LOG_OBJECT`: set them on Vercel and redeploy. Mainnet makes a publish
-reserve at least 1.03 SUI of gas (unused gas comes back), so the address needs over 1.05 SUI; the script checks
-that first and says how much to send.
+refused) and prints `CUP_LOG_PACKAGE` and `CUP_LOG_OBJECT`: set them on Vercel and redeploy. A publish on mainnet
+costs about 1.06 SUI (December 2026: a fixed 1.0301 SUI computation charge, plus storage), so the address needs more
+than that; the script checks first and says how much to send. Each Cup record then costs about 0.0026 SUI.
 
 ## Deploy on Vercel
 1. Import the repo in Vercel. `vercel.json` already sets it up: no framework, no build, static files from `public/`,

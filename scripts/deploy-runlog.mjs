@@ -49,8 +49,8 @@ const pub = new Transaction();
 const [upgradeCap] = pub.publish({ modules: pkg.modules, dependencies: pkg.dependencies });
 pub.transferObjects([upgradeCap], owner);
 
-// Mainnet asks a publish to reserve a large gas budget (1.03 SUI in December 2026; what isn't used is refunded, the
-// real cost is a few cents), so the address must hold more than that. Asked first, by a simulation with a tiny budget.
+// A publish on mainnet costs about 1.06 SUI (December 2026: a fixed 1.0301 SUI computation charge, plus storage), so
+// the address must hold more than that. Asked first, by a simulation with a tiny budget.
 {
   // the node names one floor at a time (any transaction's, then a publish's): ask again with each floor it names
   let min = 0n;
@@ -65,7 +65,7 @@ pub.transferObjects([upgradeCap], owner);
     min = named;
   }
   const have = BigInt(bal.balance.balance), need = min + 20_000_000n;   // and a little for the setup transaction
-  if (min) console.error(`publishing reserves at least ${Number(min) / 1e9} SUI of gas on ${network} (mostly refunded)`);
+  if (min) console.error(`publishing needs a gas budget of at least ${Number(min) / 1e9} SUI on ${network} (charged in full on mainnet)`);
   if (have < need) {
     console.error(`${me} has ${Number(have) / 1e9} SUI: send it at least ${(Number(need - have) / 1e9).toFixed(3)} SUI more, then run this again. Nothing was published.`);
     process.exit(1);
