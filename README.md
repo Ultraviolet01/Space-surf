@@ -20,10 +20,10 @@ kept on Sui mainnet under the NFT itself, so the rank goes with the Yeti when it
 | **Code** | https://github.com/Ultraviolet01/Space-surf |
 | **Security** | [Security audit of the contracts and referee](SECURITY-AUDIT.md): nothing critical; 3 medium issues fixed |
 | **Fair play (Cup)** | Every Cup run gets a [bot check](#the-cups-bot-check-flagged-runs-are-reviewed-before-payout): a run that moves like a program is marked **IN REVIEW**, and the week's LOFI is paid only after the Cup admin clears or disqualifies it |
-| **Network** | Sui testnet + Walrus testnet for runs and the Cruise Ranks (free to play and to store; **demo records, not permanent**: [what's kept and for how long](#whats-permanent-and-what-isnt)); Sui mainnet for the Yeti roles and the Cup's LOFI |
+| **Network** | Sui testnet + Walrus testnet for runs and the Cruise Ranks (free to play and to store; **demo records, not permanent**: [what's kept and for how long](#whats-permanent-and-what-isnt)); Sui mainnet for the Yeti roles, the Cup's LOFI and the Cup's run records (permanent) |
 | **Operations** | Live health of every outside service at [`/api/health`](https://space-surf.vercel.app/api/health), checked every 6 hours ([Live health workflow](https://github.com/Ultraviolet01/Space-surf/actions/workflows/health.yml)); [runbook: what to do when something fails](OPERATIONS.md) |
 | **Package / Arcade object** | `0x4630841d68a3e999abb75d76b4377d71931f9e51745f2a9f7e81607d6cba7bc5` / `0x63e151cfd98d69a017fec1e8aba90872eceb10c00c834bc7f5ed4aadd1169b72` |
-| **Run log (every ranked and demo run)** | package `0x635c614ecc78b668758bb88e40f7a44d296f04f1504ece6b4d5091b48b367d92`, RunLog object [`0x857fc9a4…5333fa`](https://suiscan.xyz/testnet/object/0x857fc9a43663b515c0adeb75f6eea7f9ca27103289aead927ecb343dbe5333fa), recorded by `0x7298a86b…1df405` |
+| **Run log, Sui testnet (Cruise and demo runs)** | package `0x635c614ecc78b668758bb88e40f7a44d296f04f1504ece6b4d5091b48b367d92`, RunLog object [`0x857fc9a4…5333fa`](https://suiscan.xyz/testnet/object/0x857fc9a43663b515c0adeb75f6eea7f9ca27103289aead927ecb343dbe5333fa), recorded by `0x7298a86b…1df405` |
 | **Cup run log (Sui mainnet)** | Package [`0x06b50143…b2323c`](https://suiscan.xyz/mainnet/object/0x06b50143adbd5fce767ca5fefeb45aced2f7fd00ca11c60f3c33333417b2323c), run log [`0xe2762365…7914bb`](https://suiscan.xyz/mainnet/object/0xe2762365e90be44e92b14acdd6dda8a5897222b586cdde90c50fa2c92e7914bb) (`move-log/`, `run_log`, the same contract as the testnet run log): every Cup run, recorded where it can't be reset |
 | **Yeti roles (Sui mainnet)** | Package [`0x982763fd…07b467`](https://suiscan.xyz/mainnet/object/0x982763fd9e8c7f7bb05bd7cc406f92bef76033040b17ecb8388d4a746507b467), records object [`0xa5b93163…c26131`](https://suiscan.xyz/mainnet/object/0xa5b93163fa12073d885bee34d2de6c1aa81b04ee7e0ca2452a3c5a3cf6c26131) (`move-rank/`, `yeti_rank`): each Yeti's 35-role lifetime record, keyed by the NFT's object id |
 | **LOFI Cup prize pool (Sui mainnet)** | package `0x2d28129a3fd0758c8479132a0817b14d0e3f008004629eeb3c70e0dc28e5e38d`, pool `0xaeb516b1f79af13336ea72cb9d40dbed40a9e095f5716b4e00587e0cfe62197c` |
@@ -331,7 +331,9 @@ What it can't catch: a bot that copies the game's own steering code. It's a trip
 making the call, not proof.
 
 ### 2. Every ranked run on Sui (the run log) and on Walrus, replayable by anyone
-Every ranked run, Cruise and Cup, is recorded on Sui by the server, with no wallet step for the player:
+Every ranked run, Cruise and Cup, is recorded on Sui by the server, with no wallet step for the player. Cruise and
+demo runs go to the run log on Sui testnet; Cup runs, which decide who wins LOFI, go to the Cup's own copy of the
+same contract on **Sui mainnet**, which isn't reset ([what's permanent](#whats-permanent-and-what-isnt)):
 
 1. Once the replay referee accepts a run, the server queues it, and the game-over card shows **Recording on Sui**.
 2. In the background (after the response, so the card never waits) the server stores the run's **full record on
@@ -341,7 +343,8 @@ Every ranked run, Cruise and Cup, is recorded on Sui by the server, with no wall
    near misses, points, time, seed, a SHA-256
    of the path and the Walrus blob id) to the **run log contract** (`move-log/`, `run_log::record`), up to 10 runs per
    transaction. The contract checks the referee's ed25519 signature and that each run is recorded only once, keeps
-   counts, and emits a `RunRecorded` event per run. Gas is paid by the referee's own Sui address (the same key).
+   counts, and emits a `RunRecorded` event per run. Gas is paid by the referee's own Sui address (the same key; on
+   mainnet for Cup runs, about 0.0026 SUI each).
 4. The card then links **Recorded on Sui ↗** (the transaction) and **replay file on Walrus ↗**.
 
 **Judges and guests too.** A run without a wallet (a guest, a judge on the tour, Cup practice, a test flight) gets a
@@ -464,15 +467,16 @@ flowchart TB
         Queue["Run log queue<br/>signed with the referee key"]
         Redis[("Upstash Redis")]
     end
-    subgraph Testnet["Sui testnet + Walrus testnet: every run recorded (demo records, not permanent)"]
+    subgraph Testnet["Sui testnet + Walrus testnet: Cruise and demo runs, every replay file (not permanent)"]
         Walrus[("Walrus<br/>signed record: seed + full path")]
-        RunLog[("run_log contract<br/>every ranked and demo run")]
+        RunLog[("run_log contract<br/>every Cruise and demo run")]
         Arcade[("arcade contract<br/>Ranks, pilots, quests, badges")]
     end
     subgraph Mainnet["Sui mainnet: holders, Yeti roles and the Cup"]
         Yetis[("Mystic Yeti NFTs<br/>LOFI balances")]
         Roles[("yeti_rank contract<br/>35 lifetime roles per Yeti")]
         Prize[("prize contract<br/>weekly LOFI Cup pool")]
+        CupLog[("run_log contract, the Cup's copy<br/>every Cup run, permanent")]
     end
     Anyone(["Anyone: scripts/verify-run.mjs<br/>downloads and replays any run"])
     Admin(["Cup admin: prize.html<br/>reviews flagged runs, pays the week"])
@@ -484,6 +488,7 @@ flowchart TB
     Referee -- "accepted" --> Queue
     Queue -- "3 store record" --> Walrus
     Queue -- "4 record + blob id" --> RunLog
+    Queue -- "4 Cup runs" --> CupLog
     Wallet -- "5 submit_run<br/>signed ticket" --> Arcade
     Session -- "holds this Yeti?<br/>Cup fee paid?" --> Mainnet
     Wallet -- "buy_run in LOFI" --> Prize
@@ -496,12 +501,14 @@ flowchart TB
 
 ### Which contract is on which network, and why
 
-Checked on both networks: each contract below exists on its own network and not on the other.
+Each contract is on the network listed. `run_log` is published twice, as two separate packages: one on testnet for
+Cruise and demo runs, one on mainnet for Cup runs.
 
 | Contract | Network | Why there |
 |---|---|---|
 | `arcade` (Ranks, pilot records, quests, badges) | **Sui testnet** | Every ranked run is saved by the player's own wallet. On testnet that's free, so anyone can play and save runs without paying gas. |
-| `run_log` (every ranked and demo run, with its Walrus blob id) | **Sui testnet** | One transaction per run, paid by the referee. Testnet SUI and Walrus testnet storage are free, so recording every run costs nothing. |
+| `run_log` (every Cruise and demo run, with its Walrus blob id) | **Sui testnet** | One transaction per run, paid by the referee. Testnet SUI and Walrus testnet storage are free, so recording every free run costs nothing. |
+| `run_log`, the Cup's copy (every Cup run) | **Sui mainnet** | These records decide who wins LOFI, so they sit next to the prize pool on a network that isn't reset. Cup runs are paid, so the referee's gas (about 0.0026 SUI a run) is small next to the entry fee. |
 | `yeti_rank` (35 lifetime roles) | **Sui mainnet** | The roles belong to the Yeti NFT, and the NFTs live on mainnet. Mainnet is permanent (testnet is reset from time to time), so a Yeti keeps its role for life and it goes with the Yeti when it's sold. |
 | `prize` (LOFI Cup pool) | **Sui mainnet** | The Cup is paid in real LOFI and pays real LOFI, which only exists on mainnet. |
 
@@ -544,8 +551,8 @@ The game reads from both networks, and each part fails on its own, without showi
 
 | What's down | What happens |
 |---|---|
-| Sui **mainnet** (Yetis, LOFI, roles, Cup) | The server can't check who holds which Yeti, so ranked runs don't start ("Can't check holdings right now") rather than trusting the browser. Guest and demo runs still work. Role updates wait in a queue and are sent once mainnet is back; the game keeps showing its own copy of each Yeti's record in the meantime. Cup review decisions wait too: the server checks the admin key on mainnet. |
-| Sui **testnet** (Arcade, run log) | Runs are still replayed and checked. Run-log records wait in the queue and are retried (up to 8 times, then kept aside for a look by hand); a player's "save on Sui" transaction fails in their wallet and can be sent again. |
+| Sui **mainnet** (Yetis, LOFI, roles, Cup) | The server can't check who holds which Yeti, so ranked runs don't start ("Can't check holdings right now") rather than trusting the browser. Guest and demo runs still work. Role updates and Cup run records wait in their queues and are sent once mainnet is back; the game keeps showing its own copy of each Yeti's record in the meantime. Cup review decisions wait too: the server checks the admin key on mainnet. |
+| Sui **testnet** (Arcade, run log for Cruise and demo runs) | Runs are still replayed and checked. Run-log records wait in the queue and are retried (up to 8 times, then kept aside for a look by hand); a player's "save on Sui" transaction fails in their wallet and can be sent again. |
 | **Walrus** testnet | The replay file's blob id is worked out on the server first, so the run is still logged on Sui with the right id; the upload stays on its own queue and is retried until the file is stored. Until then, the run's Walrus link doesn't open yet. |
 | **Redis** | Runs can't start: sessions and queues live there. A run that ends during the outage gets a clear "try again" (503): the game keeps it on the device and sends it again by itself, and the server counts a run sent twice only once. |
 
@@ -590,7 +597,7 @@ sequenceDiagram
 |---|---|
 | The contract | `move/sources/arcade.move` (runs, tickets, Ranks, badges, admin), `move/sources/badges.move` (generated) |
 | The prize contract (mainnet) | `move-prize/sources/prize.move` (pool, `buy_run`, `pay_week`); `public/prize.html` publishes it, sponsors it and pays winners |
-| The run log contract | `move-log/sources/run_log.move` (every ranked run, recorded by the server), tests in `move-log/tests/`; `server/runlog.mjs` signs and sends the records |
+| The run log contract | `move-log/sources/run_log.move` (every ranked and demo run, recorded by the server; published on testnet for Cruise and demo runs and on mainnet for Cup runs), tests in `move-log/tests/`; `server/runlog.mjs` signs and sends the records |
 | Contract tests | `move/tests/arcade_tests.move` (a full session, plus forged, replayed, wrong-Arcade and stolen tickets refused), `move/tests/fixtures.move` (tickets signed by the real server code, generated) |
 | Game, quests, UI | `public/js/` (`sim.js`: the gameplay rules, shared with the replay referee; `game.js`: drawing and steering; `boosts.js`: the boost card screen; `quests.js`, `ui.js`) |
 | Yeti perks, trait of the week, ranks | `public/js/perks.js` (shared by the game and the server); `move-rank/sources/yeti_rank.move` (lifetime ranks on mainnet, tests in `move-rank/tests/`); `server/rank.mjs` sends rank updates; `scripts/deploy-rank.mjs` publishes it |
@@ -637,7 +644,8 @@ that last about 50 days, not permanent ones ([what's permanent and what isn't](#
   free Cup practice run, on desktop and a phone. `node test/judge-video.mjs` records a 30-second video of it (kept out of the repo).
 
 ## Roadmap
-- Permanent run records: the run log and replay files on Sui and Walrus mainnet (today they're on the test networks).
+- Permanent records for every run: Cup runs are on mainnet already; Cruise and demo runs, and the replay files on
+  Walrus mainnet, would cost SUI and WAL for every free run.
 - A stronger Cup bot defence, for bots that copy the game's own steering: reveal the world in chunks as the run goes,
   so no one can plan against the whole world in advance.
 - Platinum badges as Sui objects (NFT trophies) in the pilot's wallet.
