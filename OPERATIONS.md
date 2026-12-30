@@ -2,7 +2,7 @@
 
 How the live game is watched, what each failure means for players, and what to do about it. Every situation below
 was rehearsed in `test/ops.test.mjs` (the service goes down, then comes back) and, where it could be done without
-spending real money, live on the real networks ([evidence](#evidence-29-december-2026)).
+spending real money, live on the real networks ([evidence](#evidence-29-and-30-december-2026)).
 
 ## What the game depends on
 
@@ -26,7 +26,10 @@ Each runs on its own: one being down never makes the game show something wrong, 
   Warnings show as annotations, and each run's summary has the full table.
   GitHub turns scheduled workflows off in a public repository after 60 days without a commit: if that happens, turn it
   back on from the Actions tab.
-- **From a terminal:** `node scripts/ops.mjs health` prints the same table.
+  The workflow also reads the live `/api/config` and fails unless it names the Cup's run log on mainnet
+  (`--expect-cup-log 0xe2762365…`, pinned in `.github/workflows/health.yml`), so a production deploy that lost the
+  Cup's settings can't go unnoticed.
+- **From a terminal:** `node scripts/ops.mjs health` prints the same table, plus the `config` line.
 
 | Check | What it does | Warn | Fail |
 |---|---|---|---|
@@ -34,6 +37,7 @@ Each runs on its own: one being down never makes the game show something wrong, 
 | `walrus` | Asks the publisher for `/status`, and has the aggregator hand back the latest Ranks snapshot | | Either doesn't answer, or the snapshot can't be read |
 | `walrus-uploads` | Run files waiting to be stored | Oldest waiting 30 min | Oldest waiting 26 h |
 | `run-log` | Runs waiting to be recorded on Sui, and runs given up on after 8 tries | Any given up, or oldest waiting 30 min | Oldest waiting 26 h |
+| `cup-log` | Where Cup runs are recorded: the Cup's run log on mainnet (`CUP_LOG_PACKAGE`, `CUP_LOG_OBJECT`) | | The Cup is set up but its mainnet log isn't, so Cup runs would go to the testnet log |
 | `yeti-roles` | Yetis waiting for a role update on mainnet | More than 50 | |
 | `sui-testnet` | The fullnode's chain id is testnet's; the arcade and run log objects exist with the right types; the referee's testnet SUI | Gas under 0.2 SUI | Wrong chain, a missing or wrong object, gas under 0.02 SUI |
 | `sui-mainnet` | Chain id is mainnet's; the prize pool, Yeti roles and Cup run log objects exist with the right types; the referee's mainnet SUI (Yeti role and Cup record gas) | Gas under 0.2 SUI | Same as above |
@@ -80,6 +84,13 @@ If `walrus` fails only on reading back the latest snapshot, the snapshot job may
 Rank-ups go to mainnet at once; other changes go with the daily job, 50 Yetis at a time. A long queue clears by itself
 over the following days, or now with `node scripts/ops.mjs flush`* (repeat it). Out of mainnet gas: send SUI to the
 referee address.
+
+### cup-log
+- **Fails with "Cup runs would be recorded on the testnet run log":** `CUP_LOG_PACKAGE` or `CUP_LOG_OBJECT` is missing
+  on Vercel (the check names which). Set them to the Cup's run log (package `0x06b50143…b2323c`, object
+  `0xe2762365…7914bb`, full ids in [TECHNICAL.md](TECHNICAL.md#contracts-and-addresses)) and redeploy. Until then,
+  close the Cup (Admin on `/prize.html`), since its runs wouldn't be on mainnet. Cup runs recorded on testnet meanwhile
+  are still replayed, signed and on Walrus; `scripts/cup-board.mjs` reads both logs.
 
 ### sui-testnet and sui-mainnet
 - **Wrong chain id on testnet:** testnet was reset, so the arcade and run log are gone. Publish them again
@@ -135,9 +146,10 @@ If the Redis database were lost, this is where each part comes back from:
 | Bot reviews of an unpaid week | Not kept elsewhere: review the flagged runs again |
 | Sign-ins | Players connect their wallet again (free) |
 
-## Evidence, 29 December 2026
+## Evidence, 29 and 30 December 2026
 
-Run against the real networks on the day this runbook was written.
+Run against the real networks: the drills and the prize check on 29 December, the production health check again
+on 30 December, after the Cup's run log was published on mainnet.
 
 **Failure drills** (`npm test`, every push; the browser test also drops the connection while a run is sent and checks it's kept on the device, sent again and counted once): Walrus down and back (3 runs recorded at once with their planned ids,
 files stored under the same ids after the outage, warn after 30 min, fail after 26 h); Sui down for the run log (set
@@ -148,23 +160,36 @@ kept; the old code lost some with "too much contention"); slow and failing datab
 where safe); a wrong network, a wrong object type and an empty gas wallet (`/api/health` fails with 503 and says which);
 two server instances checking the database at the same moment (each reads back its own probe; with the old shared
 probe key one of them reported a false failure); a Cup run recorded on the Cup's mainnet log and a Cruise run on the
-testnet log, each linked to its own network, and the Cup run's kept replay file matching its path hash.
+testnet log, each linked to its own network, and the Cup run's kept replay file matching its path hash; the Cup set
+up without its mainnet log (`cup-log` fails with 503, rather than Cup runs going to testnet unnoticed).
 
-**Production health, live** (`/api/health` on space-surf.vercel.app, also run by the
-[Live health workflow](https://github.com/Ultraviolet01/Space-surf/actions/runs/52494650590)), after running the
-daily job by hand with `node scripts/ops.mjs flush` (0 run records given up on, nothing waiting):
+**Production health, live, 30 December 2026** (`/api/health` on space-surf.vercel.app, run on GitHub by the
+[Live health workflow, run 52695827391](https://github.com/Ultraviolet01/Space-surf/actions/runs/52695827391), whose
+log and summary anyone can read):
 ```
-Space Surf health at 2026-12-29T09:48:58.156Z (https://space-surf.vercel.app): OK
- ✓ database        ok      56 ms  Upstash Redis: wrote a key and read it back
- ✓ walrus          ok     517 ms  Publisher up (485 ms); read back the latest Ranks snapshot, 654 bytes (51 ms)
- ✓ walrus-uploads  ok      28 ms  No run files waiting to be stored
- ✓ run-log         ok      30 ms  0 run(s) waiting to be recorded on Sui; 0 gave up after 8 tries
- ✓ yeti-roles      ok      34 ms  0 Yeti(s) waiting for a role update on mainnet
- ✓ sui-testnet     ok      53 ms  testnet (chain 69WiPg3D…), arcade, run log found; the referee (run log gas) has 0.863 SUI
- ✓ sui-mainnet     ok      66 ms  mainnet (chain 4btiuiMP…), Cup prize pool, Yeti roles found; the referee (Yeti role gas) has 1.001 SUI
- ✓ cup-prize       ok     135 ms  closed until the pool is funded (no sponsor deposit yet); paid out so far 0 LOFI
- ✓ daily-jobs      ok      51 ms  the daily queue job ran 65 s ago; the weekly Ranks snapshot ran 33 h ago
+Space Surf health at 2026-12-30T06:35:29.292Z (https://space-surf.vercel.app): OK
+ ✓ database        ok     422 ms  Upstash Redis: wrote a key and read it back
+ ✓ walrus          ok     910 ms  Publisher up (531 ms); read back the latest Ranks snapshot, 654 bytes (85 ms)
+ ✓ walrus-uploads  ok     377 ms  No run files waiting to be stored
+ ✓ run-log         ok     383 ms  0 run(s) waiting to be recorded on Sui; 0 gave up after 8 tries
+ ✓ cup-log         ok     221 ms  Cup runs are recorded on Sui mainnet, in run log 0xe2762365…7914bb (package 0x06b50143…b2323c); Cruise and demo runs on testnet
+ ✓ yeti-roles      ok     381 ms  0 Yeti(s) waiting for a role update on mainnet (rank-ups go at once, the rest with the daily job, 50 at a time)
+ ✓ sui-testnet     ok     442 ms  testnet (chain 69WiPg3D…), arcade, run log found; the referee (run log gas) has 0.858 SUI
+ ✓ sui-mainnet     ok     277 ms  mainnet (chain 4btiuiMP…), Cup prize pool, Yeti roles, Cup run log found; the referee (Yeti role and Cup run log gas) has 0.905 SUI
+ ✓ cup-prize       ok     335 ms  closed until the pool is funded (no sponsor deposit yet); paid out so far 0 LOFI
+ ✓ daily-jobs      ok     256 ms  the daily queue job ran 2 h ago; the weekly Ranks snapshot ran 2 days ago
+ ✓ config          ok             Cup runs are recorded on Sui mainnet, run log 0xe2762365e90be44e92b14acdd6dda8a5897222b586cdde90c50fa2c92e7914bb (package 0x06b50143adbd5fce767ca5fefeb45aced2f7fd00ca11c60f3c33333417b2323c)
 ```
+The production `/api/config` the same morning (the game and the game-over card read the same answer):
+```
+"network": "testnet",
+"cupLog": { "network": "mainnet",
+  "package": "0x06b50143adbd5fce767ca5fefeb45aced2f7fd00ca11c60f3c33333417b2323c",
+  "object": "0xe2762365e90be44e92b14acdd6dda8a5897222b586cdde90c50fa2c92e7914bb",
+  "explorer": "https://suiscan.xyz/mainnet" }
+```
+The first check of 29 December, before the Cup's run log existed, is
+[run 52494650590](https://github.com/Ultraviolet01/Space-surf/actions/runs/52494650590).
 
 **Walrus testnet, live** (`node scripts/ops.mjs walrus-drill`):
 ```
@@ -178,8 +203,9 @@ Space Surf health at 2026-12-29T09:48:58.156Z (https://space-surf.vercel.app): O
 ```
 
 **Sui configuration, live:** the production check above confirms each fullnode's chain id and that the arcade
-(`…::arcade::Arcade`) and run log (`…::run_log::RunLog`) on testnet, and the prize pool (`…::prize::Pool<…::LOFI::LOFI>`)
-and Yeti roles (`…::yeti_rank::YetiRanks`) on mainnet, have the types the server expects.
+(`…::arcade::Arcade`) and run log (`…::run_log::RunLog`) on testnet, and the prize pool (`…::prize::Pool<…::LOFI::LOFI>`),
+Yeti roles (`…::yeti_rank::YetiRanks`) and the Cup's run log (`0x06b50143…::run_log::RunLog`) on mainnet, have the types
+the server expects.
 
 **Prize pool, live** (`node scripts/prize-check.mjs --admin <admin address>`, simulated on mainnet, nothing sent):
 ```
@@ -194,8 +220,9 @@ and Yeti roles (`…::yeti_rank::YetiRanks`) on mainnet, have the types the serv
   ✓ guard: pay week 2973 to someone who didn't buy a run that week: refused by the contract with ENotAPlayer
   ✓ guard: pay this week (2974) before it ends: refused by the contract with EWeekNotOver
 ```
-**Cup board from public records, live** (`node scripts/cup-board.mjs`): week 2973 has 0 Cup runs in the run log and 0
-paying players on mainnet, matching the server's 0 winners. (All 31 runs recorded so far are demo runs.)
+**Cup board from public records, live** (`node scripts/cup-board.mjs`, 30 December): week 2973 has 0 Cup runs in the
+Cup's run log on mainnet (0 recorded in all) or the testnet run log (33 recorded in all, every one a demo run), and 0
+paying players on mainnet, matching the server's 0 winners.
 
 **The Cup's run log on mainnet, published 30 December 2026** (`SUI_NETWORK=mainnet node scripts/deploy-runlog.mjs`):
 ```
