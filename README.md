@@ -452,6 +452,33 @@ them, and a test fails if the two drift.
 
 ## Architecture
 
+How a run travels, in four steps:
+
+```mermaid
+flowchart TD
+    You["🎮 1. You fly a run<br/>in the browser or on a phone"]
+    Ref["🧑‍⚖️ 2. The game's server replays it<br/>same world, same rules:<br/>a faked run is refused"]
+    You -- "your rocket's path" --> Ref
+
+    subgraph Main["4. Recorded on Sui mainnet: permanent, real LOFI"]
+        Cup["🏆 LOFI Cup<br/>Cup run records and prize pool,<br/>top 10 paid each week"]
+        Roles["🎖️ Your Yeti's role<br/>35 ranks, kept with the NFT"]
+    end
+
+    subgraph Free["3. Recorded on free test networks: demo records"]
+        Walrus["📦 Walrus<br/>every run's replay file,<br/>anyone can replay it"]
+        Test["📋 Sui testnet<br/>Cruise leaderboard,<br/>quests and run records"]
+    end
+
+    Ref -- "Yeti stats" --> Roles
+    Ref -- "Cup runs,<br/>after a bot check" --> Cup
+    Ref -- "Cruise runs" --> Test
+    Ref -- "every run" --> Walrus
+```
+
+<details>
+<summary>The same, with every part of the code (for developers)</summary>
+
 ```mermaid
 flowchart TB
     subgraph Client["Browser: desktop or phone"]
@@ -498,6 +525,8 @@ flowchart TB
     Admin -- "pay_week" --> Prize
     Walrus --> Anyone
 ```
+
+</details>
 
 ### Which contract is on which network, and why
 
