@@ -266,6 +266,57 @@ test("run log: Cup runs are recorded on Sui too, as mode 1 with the week they we
   assert.equal(rec.mode, 1); assert.equal(rec.week, String(r.week)); assert.equal(rec.points, String(r.points));
 });
 
+test("Cup runs are replayed by the referee like every run: the game's own numbers are ignored, and a faked run is refused and never recorded", async () => {
+  const { fly } = await import("./fly.mjs");
+  const { RecordBcs } = await import("../server/runlog.mjs");
+  const crypto = await import("node:crypto");
+  const mainnet = [], pending = [];
+  const cupRecorder = { async submit(items) { mainnet.push(...items); return "MainnetDigest" + mainnet.length; } };
+  const idOf = (b) => "id_" + crypto.createHash("sha256").update(b).digest("hex").slice(0, 20);
+  const walrus = { enabled: true, idOf: async (b) => idOf(b), async store(b) { return idOf(b); }, url: (id) => (id ? "https://agg/v1/blobs/" + id : null) };
+  const s = setup({ env: { ...ENV, REFEREE_SEED: "11".repeat(32), RUNLOG_PACKAGE: "0x" + "e5".repeat(32), RUNLOG_OBJECT: "0x" + "d4".repeat(32),
+    CUP_LOG_PACKAGE: "0x" + "c8".repeat(32), CUP_LOG_OBJECT: "0x" + "c7".repeat(32) },
+    extra: { recorder: { async submit() { return "TestnetDigest"; } }, cupRecorder, walrus, defer: (q) => pending.push(q) } });
+  const p = await s.join("cup-referee", "CupReferee");
+  let k = 900;
+  const start = async () => {
+    const d = digest(++k); s.paid.set(d, { player: p.address });
+    const r = await s.call("POST", "/api/run/start", { mode: "prize", payment: d }, p.token);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    const t = JSON.parse(Buffer.from(r.body.runId.split(".")[0], "base64url").toString());
+    return { runId: r.body.runId, seed: t.sd, opts: { bankLives: t.bk || 0, rules: t.rv || 1, perks: t.pk || [], xpMul: t.xm || 1 } };
+  };
+  const send = (runId, path, extra = {}) => s.call("POST", "/api/run/finish", { runId, path, ...extra }, p.token);
+
+  // an honest Cup run that claims far more than it flew: the referee counts what its replay flew
+  const a = await start(), flown = fly(a.seed, { ...a.opts, meters: 400 });
+  s.advance(flown.result.durationMs + 1000);
+  const ok = (await send(a.runId, flown.path, { meters: 99_999, nearMisses: 500 })).body;
+  assert.equal(ok.status, "validated");
+  assert.equal(ok.meters, flown.result.meters); assert.equal(ok.nearMisses, flown.result.nearMisses);
+  assert.ok(ok.points < 99_999);
+
+  // a path flown in another world doesn't fit this run's: refused
+  const b = await start(), other = fly("0123456789abcdef0123456789abcdef", { ...b.opts, meters: 1500 });
+  s.advance(other.result.durationMs + 1000);
+  const wrong = (await send(b.runId, other.path)).body;
+  assert.equal(wrong.status, "rejected"); assert.match(wrong.reason, /doesn.t match|boost card|faster than/);
+
+  // a rocket that moves faster than it can fly: refused
+  const c = await start();
+  s.advance(5000);
+  const tele = (await send(c.runId, Buffer.from(new Uint8Array(new Int8Array([0, 0, 120, 0, 0, 0]).buffer)).toString("base64"))).body;
+  assert.equal(tele.status, "rejected"); assert.match(tele.reason, /faster than it can fly/);
+
+  // only the honest run is on the Cup board and in the Cup's run log on mainnet, with the replay's numbers
+  while (pending.length) await pending.shift();
+  const board = (await s.call("GET", "/api/ranks?mode=prize")).body.entries;
+  assert.equal(board.length, 1); assert.equal(board[0].points, ok.points);
+  assert.equal(mainnet.length, 1);
+  const rec = RecordBcs.parse(Buffer.from(mainnet[0].record, "hex"));
+  assert.equal(rec.mode, 1); assert.equal(rec.meters, String(flown.result.meters)); assert.equal(rec.points, String(ok.points));
+});
+
 test("run log: with the Cup's own run log on Sui mainnet, Cup runs are recorded there (Cruise stays on testnet) and their replay files are kept", async () => {
   const { RecordBcs } = await import("../server/runlog.mjs");
   const crypto = await import("node:crypto"), zlib = await import("node:zlib");
