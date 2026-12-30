@@ -85,7 +85,7 @@ referee address.
 - **Wrong chain id on testnet:** testnet was reset, so the arcade and run log are gone. Publish them again
   (`scripts/deploy-sui.mjs`, `scripts/deploy-runlog.mjs`), set the new `SUI_PACKAGE`, `SUI_ARCADE`, `RUNLOG_PACKAGE`,
   `RUNLOG_OBJECT` on Vercel and redeploy. Play carries on meanwhile; testnet records start again (they are demo records:
-  [what's permanent](README.md#whats-permanent-and-what-isnt)). The Cup's records are on mainnet and aren't affected.
+  [what's permanent](TECHNICAL.md#whats-permanent-and-what-isnt)). The Cup's records are on mainnet and aren't affected.
 - **Wrong object type or missing object:** an environment variable points at the wrong object or network. Compare
   with the README's table of addresses. (After a package upgrade an object keeps its first package id in its type:
   set the check's expected package to that one.)

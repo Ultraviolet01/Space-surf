@@ -78,7 +78,7 @@ The game is made for **Mystic Yeti** owners (an NFT collection): your own Yeti r
 - **Perks from its traits.** Your Yeti's fur and head gear each give it a small edge in Cruise. For example, a White or
   Ice Yeti starts every run with a shield, and a Yeti with headphones earns boost cards a bit faster.
   The Cup has no perks, so the prize race is fair for every Yeti.
-- **Traits of the week.** Every Monday 5 traits are picked automatically. Yetis that have any of them earn **double boost XP** all week. The full schedule for December 2026 to June 2027 is in the [README](README.md#season-schedule-december-2026-to-june-2027).
+- **Traits of the week.** Every Monday 5 traits are picked automatically. Yetis that have any of them earn **double boost XP** all week. The full schedule for December 2026 to June 2027 is in the [README](TECHNICAL.md#season-schedule-december-2026-to-june-2027).
 - **A role for life: 35 roles.** Your Yeti starts as a **Stowaway** and climbs through roles like **Asteroid Chaser**,
   **Speed Booster**, **Near-Miss Ninja**, **Warp Jumper**, **Horn Hunter**, **Black Hole Rider** and **Galactic Legend**,
   all the way to **Mystic Yeti God**. It moves up by earning points for everything it does: distance, close calls,
@@ -132,4 +132,4 @@ So the leaderboard only shows runs that really happened.
 
 ---
 
-Want the technical details (contracts, code, how to run it yourself)? See the full [README](README.md).
+Want the technical details (contracts, code, how to run it yourself)? See the [README](README.md) and the [technical details](TECHNICAL.md).
